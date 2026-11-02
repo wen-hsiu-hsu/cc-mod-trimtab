@@ -1,6 +1,6 @@
 {
   "name": "session-keeper",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "description": "Shows the prompt cache state on desktop, reads the cache once when idle so a 1h cache does not expire, and suggests handing off to a new session when the context is large",
   "author": {
     "name": "wen-hsiu hsu"
@@ -47,12 +47,6 @@
       "title": "Offer a handoff when the cache has expired",
       "description": "When context is over the threshold and the cache has expired, the prompt is held and you choose to hand off or stay; with a 1h TTL the last keep-warm writes the handoff summary ahead of time instead. Off by default; turn it on for a while with /session-keeper on away_handoff.",
       "default": false
-    },
-    "progress_resume": {
-      "type": "boolean",
-      "title": "Bring progress into a new session",
-      "description": "The first prompt of a new session gets .claude/progress.md attached (under 24 hours old, not written by this session, not given before).",
-      "default": true
     }
   }
 }

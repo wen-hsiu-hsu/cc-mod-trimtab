@@ -3,6 +3,14 @@
 Each mod keeps its own version in `mods/<mod>/.claude-plugin/plugin.json`.
 Repository releases are tagged `vX.Y.Z` and list the mod versions they ship.
 
+## [Unreleased]
+
+- `session-keeper` 0.4.0:
+  - Removed: `progress_resume`. A new session's first prompt no longer gets
+    `.claude/progress.md` attached. Handoffs still write the file and fill the
+    draft. A `progress_resume` key left in your settings does nothing and can
+    be deleted.
+
 ## [0.10.0] - 2026-10-15
 
 | Mod | Version |

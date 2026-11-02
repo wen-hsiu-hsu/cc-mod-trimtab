@@ -12,12 +12,10 @@ import {
   handoffDraft,
   isColdAndLarge,
   parseVerdict,
-  progressNote,
   progressTask,
   renderHandoff,
   thresholdOf,
   withExclude,
-  withOffered,
 } from './handoff'
 import { KEEP_PROMPT } from './keep'
 import { EMPTY, record } from './meter'
@@ -29,7 +27,7 @@ const PROGRESS = (session: string, at: number) => renderHandoff('HANDOFF: 修好
 
 describe('handoff', () => {
   test('reads the options and the threshold', () => {
-    expect(handoffConfig({})).toEqual({ gate: 'off', isAwayOn: false, isResumeOn: true })
+    expect(handoffConfig({})).toEqual({ gate: 'off', isAwayOn: false })
     expect(handoffConfig({ handoff_gate: 'suggest', away_handoff: true })).toMatchObject({ gate: 'suggest', isAwayOn: true })
     expect(handoffConfig({ handoff_gate: 'block', away_handoff: false }).gate).toBe('block')
     expect(handoffConfig({ handoff_gate: 'nonsense' }).gate).toBe('off')
@@ -84,16 +82,8 @@ describe('handoff', () => {
     expect(gateStats(log, 0, 30, 'zh-TW')).toMatch(/判斷 3 次，判為新任務 2 次\n {2}交接 1、留下 0、忽略 1；判為新任務卻沒交接的比例 50%/)
   })
 
-  test('offers a progress file once per session, not its own, within a day', () => {
-    const file = PROGRESS('s1', 0)
-    expect(progressTask(file)).toBe('修好登入')
-    expect(progressNote(file, 's2', HOUR, undefined)).toMatch(/\(1 h ago\).*may be unrelated to this work/)
-    expect(progressNote(file, 's1', HOUR, undefined)).toBeUndefined()
-    expect(progressNote(file, 's2', 25 * HOUR, undefined)).toBeUndefined()
-    expect(progressNote(file, 's2', HOUR, withOffered(undefined, 0, 's2'))).toBeUndefined()
-    // A newer file is offered again.
-    expect(progressNote(PROGRESS('s1', MIN), 's2', HOUR, withOffered(undefined, 0, 's2'))).toBeDefined()
-    expect(progressNote('no front matter', 's2', HOUR, undefined)).toBeUndefined()
+  test('reads the task line of a progress file', () => {
+    expect(progressTask(PROGRESS('s1', 0))).toBe('修好登入')
   })
 
   test('lists the progress file in .git/info/exclude once', () => {
@@ -286,7 +276,7 @@ test('holds a prompt to a cold cache and hands off with the summary as a draft',
   expect(w.fills).toHaveLength(1)
   expect(w.fills[0]).toMatch(/HANDOFF: 修好登入\n\n---\n\n繼續$/)
 
-  // The new session does not get the same work again as a progress note.
+  // The new session gets no progress note beside its prompts.
   w.verdict.value = 'related'
   await $.prompt.submit(typed('好'))
   expect(w.contexts.at(-1) ?? []).toEqual([])
@@ -331,16 +321,14 @@ test('block mode holds an unrelated prompt', { options: { handoff_gate: 'block' 
   expect(await $.prompt.submit(typed('對，就這樣'))).toEqual({ text: '幫我寫 changelog\n\n對，就這樣' })
 })
 
-test('offers the progress file beside the first prompt of a new session', async ($, on) => {
+test('a recent progress file is not attached to the first prompt of a new session', async ($, on) => {
   const w = world(on)
   w.files.set('/repo/.claude/progress.md', PROGRESS('old', 0))
   const contexts = w.contexts
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await w.clock.advance(HOUR)
   await $.prompt.submit(typed('hi'))
-  await $.prompt.submit(typed('again'))
-  expect(contexts[0]?.[0]).toMatch(/previous conversation \(1 h ago\)[\s\S]*修好登入/)
-  expect(contexts[1] ?? []).toEqual([])
+  expect(contexts[0] ?? []).toEqual([])
 })
 
 test('the last keep writes the summary a cold-cache handoff then uses', { options: { keep_warm: true, away_handoff: true, handoff_gate: 'suggest' } }, async ($, on) => {

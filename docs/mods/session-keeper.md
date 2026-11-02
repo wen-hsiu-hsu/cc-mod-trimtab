@@ -19,7 +19,7 @@ Keeps the prompt cache from costing you twice: shows its state on desktop, keeps
 
 ## Cost
 
-Keep warm and handoff are off by default. The cache state and loading progress cost no tokens.
+Keep warm and handoff are off by default. The cache state costs no tokens.
 
 | Feature | Model | When called | Amount each time | What is sent |
 | --- | --- | --- | --- | --- |
@@ -71,11 +71,10 @@ When the context is large, working on an unrelated new task, or continuing after
   - **New task** (`handoff_gate`): Haiku reads the new prompt, the last 5 prompts, and the task and recently touched files from the progress file, and judges whether it is an unrelated new task. When unsure, it judges the task as related. `suggest`: the prompt is sent as usual, the judgment runs in the background, and the offer is shown only if the prompt is judged a new task. `block`: the prompt is held back until the judgment is done (at most 8 seconds), and if it is judged a new task, it is stopped so you can choose. `off`: no judgment. After you press "Stay here", or ignore the offer and send the next prompt, the offer comes again only after the context grows another 50k.
   - **Cache expired** (`away_handoff`): when the cache TTL has passed and the context is over the threshold, it stops the prompt and offers a handoff or "Keep working here", which sends the prompt unchanged. Typing another message directly also counts as staying, and the two messages are sent together. Attachments cannot be carried over, so a prompt with attachments is not stopped.
 - **What a handoff does**: a fork of the main conversation writes a handoff summary (goal, verified, not verified, approaches that failed, unfinished things, decisions and limits, related files and check commands, one next step, open questions, and a free-form "other"; content that is already in a spec, a commit or elsewhere is written as a path only, and no secrets) → writes it to `.claude/progress.md` (added to `.git/info/exclude`) → `/clear` → puts it in the new session's input box as a draft, which you read and may edit before sending.
-  - New task: the draft contains only the new prompt. The summary of the old work stays only in the progress file, for coming back to it later. In `suggest` mode the new prompt has already been sent. Pressing handoff first interrupts its answer, and the summary does not cover it.
+  - New task: the draft contains only the new prompt. The summary of the old work stays only in the progress file, for coming back to it later; a new session does not load it on its own. In `suggest` mode the new prompt has already been sent. Pressing handoff first interrupts its answer, and the summary does not cover it.
   - Cache expired, or `/session-keeper handoff [goal]`: the draft is the summary plus your prompt.
   - Messages you type during the handoff are held back first (identical content is recorded once) and are put into the draft together. If no summary is produced (3-minute timeout or failure), you stay in the original session, and the held-back prompts are put back into the input box.
 - **Summary prepared in advance**: forking after the cache expired means paying for a full rewrite first. So with a 1h TTL, the last keep-warm call produces the handoff summary instead (it reads the same warm cache, with only the extra output). When you come back, if the cache has expired and the main conversation made no new request in the meantime, the summary is used directly and no fork is made.
-- **Loading progress** (`progress_resume`): the first prompt of each session attaches `.claude/progress.md` (written by the distilling of `project-memory` or by a handoff). The conditions are: within 24 hours, not written by this session, and not already given to this session. The note states that it may be unrelated to this task. A new session after a handoff already has a draft (or is for something else), so it attaches nothing.
 - **Record**: each judgment and your choice (hand off, stay, ignore) is stored in `$.store` (the latest 300 entries). `/session-keeper stats [days]` shows the share of prompts judged a new task with no handoff. Use it to decide whether to switch to `block`.
 
 ## Settings
@@ -87,7 +86,6 @@ When the context is large, working on an unrelated new task, or continuing after
 | `max_keeps` | 3 | 1-10 | Can only lower it | Most keep-warms in one idle stretch |
 | `handoff_gate` | `off` | `suggest` / `block` / `off` | Cannot be set | Judge whether a prompt is an unrelated new task |
 | `away_handoff` | off | | Can only turn it off | Offer a handoff when the cache has expired |
-| `progress_resume` | on | | Can be set | Attach recent progress to a new session's first prompt |
 
 `CLAUDE_CTX_GUARD_TOKENS` (an environment variable, default 150000) sets the handoff threshold. For the layers and `/session-keeper on` / `off`, see [Settings](../settings.md).
 

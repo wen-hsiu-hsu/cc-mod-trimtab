@@ -19,14 +19,12 @@ import {
   isColdAndLarge,
   parseProgress,
   parseVerdict,
-  progressNote,
   progressTask,
   renderHandoff,
   thresholdOf,
   withExclude,
-  withOffered,
 } from './handoff'
-import type { GateChoice, GateEntry, HandoffConfig, Offered } from './handoff'
+import type { GateChoice, GateEntry, HandoffConfig } from './handoff'
 import { KEEP_PROMPT, keepConfig, keepDueAt, skipReason } from './keep'
 import type { KeepConfig } from './keep'
 import { EMPTY, fmtTokens, record, segments, toolsKey, ttlFromTranscript } from './meter'
@@ -217,8 +215,6 @@ async function readText($: EngineInterface, path: string): Promise<string> {
   }
 }
 
-const offeredKey = (root: string) => `offered:${root}`
-
 async function threshold($: EngineInterface): Promise<number> {
   return thresholdOf(await $.env.get('CLAUDE_CTX_GUARD_TOKENS'))
 }
@@ -301,7 +297,7 @@ async function suggest($: EngineInterface, lang: Lang, text: string, context: nu
   }
 }
 
-async function writeProgress($: EngineInterface, lang: Lang, summary: string, sessionId: string): Promise<number> {
+async function writeProgress($: EngineInterface, lang: Lang, summary: string, sessionId: string): Promise<void> {
   const root = await workspace($)
   const at = await $.clock.now()
   await $.fs.write(`${root}/${PROGRESS_FILE}`, renderHandoff(summary, sessionId, at, localStamp(at), lang))
@@ -312,8 +308,6 @@ async function writeProgress($: EngineInterface, lang: Lang, summary: string, se
       await $.fs.write(exclude, added)
     }
   }
-
-  return at
 }
 
 // Hands the work to a new session: summary into the progress file, `/clear`, then the draft in
@@ -365,15 +359,11 @@ async function handOff(
       }
       summary = result.text
     }
-    const updated = await writeProgress($, lang, summary, sessionId)
+    await writeProgress($, lang, summary, sessionId)
     held = (await read($, handing))?.held ?? []
     await $.command.run({ command: 'clear', args: '' })
     // Prompts typed while /clear ran.
     held = [...held, ...((await read($, handing))?.held ?? []).filter(text => !held.includes(text))]
-    const root = await workspace($)
-    const fresh = await $.session.id()
-    // The new session has the work in its draft (or chose other work): no progress note for it.
-    await $.store.set(offeredKey(root), withOffered((await $.store.get(offeredKey(root))) as Offered | undefined, updated, fresh))
     const draft = handoffDraft(kind, summary, prompt, held, lang)
     const filled = await $.prompt.fill({ text: draft })
     $.ui.log(`handoff (${kind}): ${filled.isFilled ? 'draft filled' : `draft not filled (${filled.refusal ?? 'unknown'})`}`, { to: 'debug' })
@@ -467,16 +457,6 @@ export const SPECS: Specs = {
       'zh-TW': '快取過期且 context 大時先攔下 prompt 提議交接；1h TTL 時最後一次保持快取改寫交接摘要',
     },
   },
-  progress_resume: {
-    category: 'plain',
-    type: 'boolean',
-    default: true,
-    repo: 'any',
-    description: {
-      en: 'Attach a progress file under 24 hours old to the first prompt of a new session',
-      'zh-TW': '新 session 的第一則 prompt 附上 24 小時內的進度檔',
-    },
-  },
   language: LANGUAGE,
 }
 
@@ -517,8 +497,6 @@ export const register: Register = (on, options) => {
   keeper.options = options
   // The main thread's running turn, which a handoff from a suggest-mode offer stops.
   const turn: { id: string | undefined } = { id: undefined }
-  // Sessions whose first prompt was checked for a progress note.
-  const resumed = new Set<string>()
 
   on('session.start', async ($, e, next) => {
     $.clock.every(TICK_MS, () => void tick($))
@@ -680,7 +658,6 @@ export const register: Register = (on, options) => {
     let submitted = e
     let context = 0
     let isGated = false
-    let note: { text: string; root: string; updated: number } | undefined
     try {
       pending = await read($, offer)
       const sessionId = await $.session.id()
@@ -719,22 +696,11 @@ export const register: Register = (on, options) => {
       } else if (keeper.handoff.gate === 'suggest' && context >= gateFloor(limit, await read($, quiet), sessionId)) {
         isGated = true
       }
-      if (keeper.handoff.isResumeOn && !resumed.has(sessionId)) {
-        resumed.add(sessionId)
-        const root = await workspace($)
-        const text = await readText($, `${root}/${PROGRESS_FILE}`)
-        const offered = (await $.store.get(offeredKey(root))) as Offered | undefined
-        const body = text === '' ? undefined : progressNote(text, sessionId, at, offered)
-        const updated = parseProgress(text)?.head.updated
-        if (body !== undefined && updated !== undefined) {
-          note = { text: body, root, updated }
-        }
-      }
     } catch (error) {
       $.ui.log(`prompt.submit: ${String(error)}`, { to: 'debug' })
     }
 
-    const result = await next(note === undefined ? submitted : { ...submitted, context: [...(submitted.context ?? []), note.text] })
+    const result = await next(submitted)
     if (result.drop !== undefined) {
       return result
     }
@@ -745,11 +711,6 @@ export const register: Register = (on, options) => {
           await chooseGate($, pending.at, pending.isHeld ? 'stay' : 'ignored')
           await quietDown($, pending.context)
         }
-      }
-      if (note !== undefined) {
-        const key = offeredKey(note.root)
-        const sessionId = await $.session.id()
-        await $.store.set(key, withOffered((await $.store.get(key)) as Offered | undefined, note.updated, sessionId))
       }
       if (isGated && pending === null) {
         void suggest($, keeper.lang, e.text, context, keeper.handoff)

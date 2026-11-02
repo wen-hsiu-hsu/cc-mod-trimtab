@@ -45,7 +45,7 @@
 - **失效**：模型刪除記憶或規則時不刪檔，而是在 frontmatter 加 `invalidated`（日期）與 `superseded_by`（取代它的那條），從 `MEMORY.md` 與之後的整理中拿掉；90 天後才刪檔。流程只存在 `$.store`，刪除就是刪除。
 - **過期**：project、reference 類超過 30 個工作日（這個 repo 有開 session 的日子，記在 `$.store`）沒被證實，從 `MEMORY.md` 拿掉、檔案保留，再被證實就放回。停工一段時間回來不會一次全部過期。
 - **上限**：`MEMORY.md` 只自動載入前 200 行，和主 session 自己的記憶共用，所以 `pm-` 的行最多 60 條。整理後超過時，再送一次只能合併與標記失效的請求；仍超過（或請求失敗）就只列最近被證實的 60 條，其餘檔案保留。
-- **進度**：有實際進展才更新 `.claude/progress.md`（加進 `.git/info/exclude`），整份取代；`session-keeper` 交接時會用交接摘要覆蓋它，並由它帶入新 session（見「session-keeper」的「交接」）。
+- **進度**：有實際進展才更新 `.claude/progress.md`（加進 `.git/info/exclude`），整份取代；`session-keeper` 交接時會用交接摘要覆蓋它，下次整理從那份摘要接續（見「session-keeper」的「交接」）。沒有任何功能會把它自動附進新 session。
 
 ## 列出記憶
 

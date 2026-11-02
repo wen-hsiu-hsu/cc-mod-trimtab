@@ -34,3 +34,4 @@ A decision gets an ADR when it is hard to reverse, surprising without its contex
 | [0028](0028-docs-images-from-the-real-pane.md) | The mod docs show the real pane, captured as SVG | 2026-10-14 |
 | [0029](0029-usage-details-wording-only.md) | "Usage details" renames the words, not the keys | 2026-10-14 |
 | [0030](0030-install-all-through-a-bundle.md) | Every mod is installed at once through a bundle plugin with dependencies | 2026-10-15 |
+| [0031](0031-drop-progress-resume.md) | A new session no longer gets the progress file attached | 2026-11-02 |

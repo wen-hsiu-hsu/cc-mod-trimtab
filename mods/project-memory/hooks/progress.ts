@@ -1,6 +1,6 @@
 // Where the work stands, as `.claude/progress.md` in the repository: written by each distill that
-// saw real progress, overwritten by session-keeper's handoff, read only by session-keeper. Kept out
-// of git through `.git/info/exclude`. Pure functions, no `$`.
+// saw real progress, overwritten by session-keeper's handoff, read by the next distill and by
+// session-keeper's new-task gate. Kept out of git through `.git/info/exclude`. Pure functions, no `$`.
 import { pick, type Lang, type Text } from './config'
 
 export const PROGRESS_FILE = '.claude/progress.md'

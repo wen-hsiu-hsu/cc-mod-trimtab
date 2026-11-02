@@ -5,12 +5,8 @@ import { pick, writeIn, type Lang } from './config'
 import { TTL_MS } from './meter'
 
 // Shared with project-memory, which writes the file after each distill: session-keeper overwrites
-// it with a handoff summary and is the only one that reads it into a new session.
+// it with a handoff summary and reads its task line for the new-task gate.
 export const PROGRESS_FILE = '.claude/progress.md'
-// A progress file older than this is not offered: the work has most likely moved on.
-export const PROGRESS_MAX_AGE_MS = 24 * 60 * 60_000
-// Sessions a progress file was offered to, remembered per file.
-const OFFERED_KEEP = 5
 export const DEFAULT_THRESHOLD = 150_000
 // After the person kept working here, the context must grow this much before the next offer.
 export const QUIET_TOKENS = 50_000
@@ -19,7 +15,7 @@ const GATE_PROMPTS = 5
 const GATE_FILES = 8
 
 export type GateMode = 'off' | 'suggest' | 'block'
-export type HandoffConfig = { gate: GateMode; isAwayOn: boolean; isResumeOn: boolean }
+export type HandoffConfig = { gate: GateMode; isAwayOn: boolean }
 
 export function handoffConfig(options: Record<string, unknown>): HandoffConfig {
   const gate = options.handoff_gate
@@ -27,7 +23,6 @@ export function handoffConfig(options: Record<string, unknown>): HandoffConfig {
   return {
     gate: gate === 'suggest' || gate === 'block' ? gate : 'off',
     isAwayOn: options.away_handoff === true,
-    isResumeOn: options.progress_resume !== false,
   }
 }
 
@@ -238,46 +233,6 @@ export function renderHandoff(summary: string, session: string, at: number, stam
     summary.trim(),
     '',
   ].join('\n')
-}
-
-export type Offered = { updated: number; sessions: string[] }
-
-// The note handed to the model beside the first prompt of a session, or undefined when the file
-// is its own, too old, or already offered to it.
-export function progressNote(text: string, sessionId: string, now: number, offered: Offered | undefined): string | undefined {
-  const parsed = parseProgress(text)
-  if (parsed === undefined || parsed.body === '') {
-    return undefined
-  }
-  const { head, body } = parsed
-  const isOffered = offered !== undefined && offered.updated === head.updated && offered.sessions.includes(sessionId)
-  if (head.session === sessionId || isOffered || now - head.updated > PROGRESS_MAX_AGE_MS) {
-    return undefined
-  }
-
-  // Handed to the model beside the prompt, so always English.
-  return [
-    `(session-keeper) Progress left by the previous conversation (${ago(now - head.updated)}); it may be unrelated to this work:`,
-    '',
-    body,
-    '',
-    'If the user wants to pick it up, start from this and check the actual files and git state before acting; if the user is doing something else, ignore it and do not bring it up.',
-  ].join('\n')
-}
-
-export function withOffered(offered: Offered | undefined, updated: number, sessionId: string): Offered {
-  const sessions = offered?.updated === updated ? offered.sessions : []
-
-  return { updated, sessions: [...sessions.filter(s => s !== sessionId), sessionId].slice(-OFFERED_KEEP) }
-}
-
-function ago(ms: number): string {
-  const min = Math.round(Math.max(0, ms) / 60_000)
-  if (min < 1) {
-    return 'just now'
-  }
-
-  return min < 60 ? `${min} min ago` : `${Math.round(min / 60)} h ago`
 }
 
 // `.git/info/exclude` with the progress file listed once (project-memory adds the same line).
