@@ -16,7 +16,6 @@ A trim tab is the small flap on a rudder that steers the whole ship. These mods 
 | Mod | What it does for you |
 | --- | --- |
 | [`secret-scrub`](docs/mods/secret-scrub.md) | Masks API keys, tokens and private keys in your prompt before it is sent, so they stay out of the transcript and the prompt cache. |
-| [`tool-guard`](docs/mods/tool-guard.md) | Holds `git reset --hard`, force pushes, `rm -rf` and migrations, lists exactly which files or commits they would lose (or which migrations would run), and lets you decide. Harmless runs pass straight through. |
 | [`output-trimmer`](docs/mods/output-trimmer.md) | When a Bash command prints thousands of lines, the model reads only the head, the tail and the errors; the full output is saved to a file. |
 | [`subagent-dispatch`](docs/mods/subagent-dispatch.md) | Brings interrupted background agents back with one key, and shows where your tokens went: main session, subagents, models, every spawn. |
 | [`open-items`](docs/mods/open-items.md) | Keeps undecided questions and deferred items outside the context, counts them above the prompt box, and quotes one back in a key press. |

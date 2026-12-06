@@ -16,7 +16,7 @@ cc-mod-trimtab 還沒做的事：待辦、待實測、暫緩與不做的提案�
 4. `subagent-dispatch` 回填後 `turn.step` 每次寫入的實際耗時：只在 engine 外量過（見「查證結果」21）。
 ## 待辦
 
-- **open-items、tool-guard 的說明文件也放 pane 預覽圖**：subagent-dispatch 已用 `scripts/capture-pane.py` 做好（ADR 0028）。每個 mod 要寫 `scripts/pane-shots/<mod>.py`（假資料與一兩個代表畫面），裡面的 `OPEN` 是開 pane 的指令。
+- **open-items 的說明文件也放 pane 預覽圖**：subagent-dispatch 已用 `scripts/capture-pane.py` 做好（ADR 0028）。每個 mod 要寫 `scripts/pane-shots/<mod>.py`（假資料與一兩個代表畫面），裡面的 `OPEN` 是開 pane 的指令。
 
 ## mod 規劃
 
@@ -26,20 +26,20 @@ cc-mod-trimtab 還沒做的事：待辦、待實測、暫緩與不做的提案�
 
 | 提案 | 原因 | 重新評估的條件 |
 | ---- | ---- | -------------- |
-| bash-edit-snapshot（`tool-guard` 在 Bash 寫檔指令前用 `git stash create` 存快照，`/undo-bash [n]` 還原；`/rewind` 只追蹤 Edit／Write） | 2026-10-11 檢視約一個月的使用紀錄：Bash 寫檔（`sed -i`、`python3`、重導向、heredoc）很常見，但沒有一次造成損失，改錯的都在寫入前被檢查擋下或用 git 輕易救回；目標多是已 commit 的檔案，快照多保護的範圍很小 | Bash 寫檔讓未 commit 的內容遺失或要手動重建、且 `/rewind` 救不回；使用者因 Bash 改檔要求還原；或對未 commit 的檔案做大範圍取代出錯。做的時候寫檔偵測也複製到 `self-check` 的 `noteCall` |
 | classifier-retry（auto mode 分類器沒給判定時重試） | 實際發生的次數少；不確定同一個工具呼叫裡能否再呼叫一次 `next` | 頻率上升，或確認 API 支援重試 |
 | open-items 的 Haiku 抽取 | 每輪都要花 token；先觀察 track 工具與選項解析的漏抓率 | `/open-items stats` 的漏抓率明顯偏高（2026-10-13 起只計你回覆超過 14 字的問句，短答與非本人訊息不計；之前 65% 的漏抓多半是「要 commit 嗎？」這類一句話就答完的確認，那些計數已作廢） |
 | project-memory 的 `<private>` 標記（訊息中標起來的段落不送去整理；claude-mem 的做法） | 2026-10-12 決定略過：`/project-memory off` 已能在這個 session 停止自動整理，送出前也已用 `secret-scrub` 的規則遮蔽金鑰 | 開著自動整理時需要只排除某一段（例如貼上客戶資料），而 `off` 再 `on` 不夠用；或發現敏感內容被寫進記憶 |
 | project-memory 只送相關的記憶給模型（Mem0 只送相似的前 10 筆） | 要 embedding 或相似度比對；記憶少時整份清單送得進去，`MEMORY.md` 也限 60 條 | 記憶（含失效前）超過約 150 條、或整理輸出常被截斷（debug log 的「丟棄 N 行」中出現 JSON 錯誤） |
 | project-memory 的離線評估集（照 LongMemEval 分類標 30–50 段對話的預期整理結果，量抽取與更新的錯誤率） | 成本較高，要先累積一段時間的真實整理結果才有素材 | 用過一個月以上，或懷疑整理品質（記錯、漏記、重複）時 |
-| `tool-guard` 的 cmd-rewrite（Bash 執行前依 repo 設定的 `{ "match", "replace" }` 改寫指令，例如 `npx vitest run` 換成 `npm run test:brief --`；改寫時提示一次，進版控的規則第一次生效前要使用者核准） | 2026-10-11 查一個多月的 prompt 與 transcript：沒有一次因為 Claude 沒照 CLAUDE.md 的指令規則而糾正；唯一一條「該用 X 不要用 Y」的規則才加 5 天，之後還沒有 session 可看 | 有這類規則的 repo 累積 5 個以上 session 後，仍有 2 次以上被糾正或照舊跑錯的指令。先做最窄的版本：設定檔寫死的字面 match／replace |
-| `tool-guard` 的學來的守門（`/tool-guard suggest` 把 memory 中的規則交給模型草擬工具呼叫前的比對式，核准才生效；上游 `guards.ts`） | 同一次查證：沒有同一種工具呼叫錯誤在不同 session 被糾正 3 次以上；反覆出現的糾正是寫作風格與流程，比對式擋不了；`project-memory` 的規則計數與升級已移除（ADR 0034），沒有現成的來源可用 | 同一個工具呼叫錯誤在不同 session 被糾正 3 次以上，且寫得成字面比對式。先做使用者自己在設定檔寫 block／warn 比對式，不用模型草擬 |
 | CI 跑 `tsc` | 型別檔只在 Claude Code 載入 mod 時產生，CI 拿不到 | Claude Code 提供產生型別檔的指令，或型別檔有公開的套件 |
 
 ### 不做
 
 | 提案 | 原因 |
 | ---- | ---- |
+| bash-edit-snapshot（`tool-guard` 在 Bash 寫檔指令前用 `git stash create` 存快照，`/undo-bash [n]` 還原；`/rewind` 只追蹤 Edit／Write） | 2026-12-07 隨 tool-guard 移除（ADR 0035）。原暫緩理由：2026-10-11 檢視約一個月的使用紀錄：Bash 寫檔（`sed -i`、`python3`、重導向、heredoc）很常見，但沒有一次造成損失，改錯的都在寫入前被檢查擋下或用 git 輕易救回；目標多是已 commit 的檔案，快照多保護的範圍很小 |
+| `tool-guard` 的 cmd-rewrite（Bash 執行前依 repo 設定的 `{ "match", "replace" }` 改寫指令，例如 `npx vitest run` 換成 `npm run test:brief --`；改寫時提示一次，進版控的規則第一次生效前要使用者核准） | 2026-12-07 隨 tool-guard 移除（ADR 0035）。原暫緩理由：2026-10-11 查一個多月的 prompt 與 transcript：沒有一次因為 Claude 沒照 CLAUDE.md 的指令規則而糾正；唯一一條「該用 X 不要用 Y」的規則才加 5 天，之後還沒有 session 可看 |
+| `tool-guard` 的學來的守門（`/tool-guard suggest` 把 memory 中的規則交給模型草擬工具呼叫前的比對式，核准才生效；上游 `guards.ts`） | 2026-12-07 隨 tool-guard 移除（ADR 0035）。原暫緩理由：同一次查證：沒有同一種工具呼叫錯誤在不同 session 被糾正 3 次以上；反覆出現的糾正是寫作風格與流程，比對式擋不了；`project-memory` 的規則計數與升級已移除（ADR 0034），沒有現成的來源可用 |
 | session-learn（session 結束時用 Haiku 提出記憶修改建議） | 由 project-memory 處理 |
 | 讓使用者在自己的終端機確認方塊字元會不會錯位（subagent-dispatch 第一次開 stats pane 時畫 `■` 與 `▆` 加對齊參考線，讓使用者選方塊字元或底色空格） | 2026-10-15 決定不做：`·`、`─`、`●`、`→` 這些 pane 上的字元與 Claude Code 自己的介面一樣是 East Asian Ambiguous 寬度，終端機把 ambiguous 當全形時整個畫面都會錯位，只換熱圖與長條沒有用 |
 | session-keeper 的 `handoff_gate`（新任務判斷） | 2026-12-07 移除（0.5.0）：近 30 天問 Haiku 300 次、判為新任務 4 次，使用者接受交接 0 次（留下 2、忽略 2）。見 ADR 0032 |

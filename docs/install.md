@@ -30,7 +30,6 @@ Then install the mods you want in Claude Code (user scope). Install `secret-scru
 ```
 /plugin install secret-scrub@cc-mod-trimtab
 /plugin install session-keeper@cc-mod-trimtab
-/plugin install tool-guard@cc-mod-trimtab
 /plugin install output-trimmer@cc-mod-trimtab
 /plugin install subagent-dispatch@cc-mod-trimtab
 /plugin install open-items@cc-mod-trimtab
@@ -63,4 +62,4 @@ The official docs ([plugins/loading](https://code.claude.com/docs/en/plugins/loa
 ## Next
 
 - [Settings](settings.md): change what a mod does, per session, per repo or for every repo.
-- Each mod's page: [secret-scrub](mods/secret-scrub.md), [tool-guard](mods/tool-guard.md), [output-trimmer](mods/output-trimmer.md), [subagent-dispatch](mods/subagent-dispatch.md), [open-items](mods/open-items.md), [session-keeper](mods/session-keeper.md), [self-check](mods/self-check.md), [project-memory](mods/project-memory.md).
+- Each mod's page: [secret-scrub](mods/secret-scrub.md), [output-trimmer](mods/output-trimmer.md), [subagent-dispatch](mods/subagent-dispatch.md), [open-items](mods/open-items.md), [session-keeper](mods/session-keeper.md), [self-check](mods/self-check.md), [project-memory](mods/project-memory.md).

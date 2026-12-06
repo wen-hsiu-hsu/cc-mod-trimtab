@@ -93,7 +93,7 @@ export function freshWork(): Work {
   return { seq: 0, lastEdit: 0, lastCheck: 0, isReminded: false }
 }
 
-// Edits made through Bash (sed -i, python3) do not count: the write detection waits on tool-guard's bash-edit-snapshot, deferred in ROADMAP.md.
+// Edits made through Bash (sed -i, python3) do not count: there is no write detection for Bash (bash-edit-snapshot was dropped with tool-guard, ADR 0035).
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 // Editing docs needs no test run.
 const DOC_FILE = /\.(md|mdx|txt|rst|adoc)$/i

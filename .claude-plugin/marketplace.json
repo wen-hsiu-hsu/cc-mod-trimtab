@@ -44,11 +44,6 @@
       "name": "session-keeper",
       "source": "./mods/session-keeper",
       "description": "Shows the prompt cache state above the prompt box on desktop; reads the cache once when idle so a 1h cache does not expire"
-    },
-    {
-      "name": "tool-guard",
-      "source": "./mods/tool-guard",
-      "description": "Holds commands that lose work (git, rm, migrations), previews what they would change and lets you decide; checks commit subject format and removes the Claude trailer"
     }
   ]
 }

@@ -38,3 +38,4 @@ A decision gets an ADR when it is hard to reverse, surprising without its contex
 | [0032](0032-remove-handoff-gate.md) | The new-task gate (`handoff_gate`) is removed from session-keeper | 2026-12-07 |
 | [0033](0033-open-items-no-auto-defer.md) | open-items no longer defers unchosen options on its own, and carries only items under 30 days old | 2026-12-07 |
 | [0034](0034-read-built-in-memory-drop-rule-promotion.md) | project-memory reads the built-in memory and drops rule promotion | 2026-12-07 |
+| [0035](0035-remove-tool-guard.md) | Remove tool-guard | 2026-12-07 |

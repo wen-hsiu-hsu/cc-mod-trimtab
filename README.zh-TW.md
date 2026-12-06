@@ -16,7 +16,6 @@ trim tab（配平片）是舵上那片小小的板子，用很小的力氣帶動
 | Mod | 幫你做什麼 |
 | --- | --- |
 | [`secret-scrub`](docs/mods/secret-scrub.zh-TW.md) | 送出前遮蔽 prompt 裡的 API key、token 與私鑰，不進 transcript，也不進 prompt cache。 |
-| [`tool-guard`](docs/mods/tool-guard.zh-TW.md) | 攔下 `git reset --hard`、force push、`rm -rf` 與 migration，列出確切會丟掉哪些檔案或 commit（或會跑哪些 migration），讓你決定；不會造成損失的直接放行。 |
 | [`output-trimmer`](docs/mods/output-trimmer.zh-TW.md) | Bash 指令印出上千行時，模型只讀開頭、結尾與錯誤行，完整輸出存成檔案。 |
 | [`subagent-dispatch`](docs/mods/subagent-dispatch.zh-TW.md) | 被中斷的背景 agent 按一個鍵就重派，並列出 token 花在哪：主 session、subagent、各模型、每一次派出。 |
 | [`open-items`](docs/mods/open-items.zh-TW.md) | 把待決定的問題與延後的項目存在 context 之外，在輸入框上方顯示數量，按一個鍵就引用回來。 |

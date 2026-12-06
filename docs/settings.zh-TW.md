@@ -53,12 +53,11 @@ repo 檔案能做什麼依設定的性質而定，違反的值不採用，`/<mod
 
 | 類別 | 設定 | repo 檔案 |
 | --- | --- | --- |
-| 保護 | `tool-guard` 的 `commit_format` | 只能開啟 |
-| 保護 | `secret-scrub` 的 `allow`、`bypass_marker`；`tool-guard` 的 `rm_skip_paths` | 不能設定（會放寬保護） |
+| 保護 | `secret-scrub` 的 `allow`、`bypass_marker` | 不能設定（會放寬保護） |
 | 保護 | `secret-scrub` 的 `custom_rules` | 不能設定：JavaScript 的正規表示式沒有逾時，一條會無止盡回溯的規則會讓每個 prompt 卡住 |
 | 花費 | `session-keeper` 的 `keep_warm`、`away_handoff`、`max_keeps`、`idle_minutes`；`project-memory` 的 `distill`、`distill_every`、`min_context_k`、`idle_minutes` | 只能關閉或調省；`project-memory` 的 `idle_minutes` 不能設定 |
-| 一般 | 其他（例如 `output-trimmer` 的門檻、`tool-guard` 的 `commit_pattern`、`strip_attribution`） | 可自由設定；`language` 與 `subagent-dispatch` 的 `ledger` 除外，不能設定 |
+| 一般 | 其他（例如 `output-trimmer` 的門檻） | 可自由設定；`language` 與 `subagent-dispatch` 的 `ledger` 除外，不能設定 |
 
 改了檔案後，`/<mod> status` 會重新讀取；其他時候在 session 開始時讀一次。
 
-各 mod 自己的設定、預設值與範圍列在各自的頁面：[secret-scrub](mods/secret-scrub.zh-TW.md#設定)、[tool-guard](mods/tool-guard.zh-TW.md#設定)、[output-trimmer](mods/output-trimmer.zh-TW.md#設定)、[subagent-dispatch](mods/subagent-dispatch.zh-TW.md#設定)、[session-keeper](mods/session-keeper.zh-TW.md#設定)、[self-check](mods/self-check.zh-TW.md#設定)、[project-memory](mods/project-memory.zh-TW.md#設定)。`open-items` 除了 `language` 沒有其他設定。
+各 mod 自己的設定、預設值與範圍列在各自的頁面：[secret-scrub](mods/secret-scrub.zh-TW.md#設定)、[output-trimmer](mods/output-trimmer.zh-TW.md#設定)、[subagent-dispatch](mods/subagent-dispatch.zh-TW.md#設定)、[session-keeper](mods/session-keeper.zh-TW.md#設定)、[self-check](mods/self-check.zh-TW.md#設定)、[project-memory](mods/project-memory.zh-TW.md#設定)。`open-items` 除了 `language` 沒有其他設定。

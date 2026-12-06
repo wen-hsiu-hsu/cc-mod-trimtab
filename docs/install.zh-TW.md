@@ -30,7 +30,6 @@ claude plugin marketplace add wen-hsiu-hsu/cc-mod-trimtab
 ```
 /plugin install secret-scrub@cc-mod-trimtab
 /plugin install session-keeper@cc-mod-trimtab
-/plugin install tool-guard@cc-mod-trimtab
 /plugin install output-trimmer@cc-mod-trimtab
 /plugin install subagent-dispatch@cc-mod-trimtab
 /plugin install open-items@cc-mod-trimtab
@@ -63,4 +62,4 @@ claude plugin marketplace add wen-hsiu-hsu/cc-mod-trimtab
 ## 接下來
 
 - [設定](settings.zh-TW.md)：依 session、依 repo 或對所有 repo 改變 mod 的行為。
-- 各 mod 的頁面：[secret-scrub](mods/secret-scrub.zh-TW.md)、[tool-guard](mods/tool-guard.zh-TW.md)、[output-trimmer](mods/output-trimmer.zh-TW.md)、[subagent-dispatch](mods/subagent-dispatch.zh-TW.md)、[open-items](mods/open-items.zh-TW.md)、[session-keeper](mods/session-keeper.zh-TW.md)、[self-check](mods/self-check.zh-TW.md)、[project-memory](mods/project-memory.zh-TW.md)。
+- 各 mod 的頁面：[secret-scrub](mods/secret-scrub.zh-TW.md)、[output-trimmer](mods/output-trimmer.zh-TW.md)、[subagent-dispatch](mods/subagent-dispatch.zh-TW.md)、[open-items](mods/open-items.zh-TW.md)、[session-keeper](mods/session-keeper.zh-TW.md)、[self-check](mods/self-check.zh-TW.md)、[project-memory](mods/project-memory.zh-TW.md)。

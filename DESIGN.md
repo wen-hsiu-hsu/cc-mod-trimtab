@@ -2,7 +2,7 @@
 
 所有 mod 的畫面都照這份規範：顏色、版面、控制項、快捷鍵、用詞。新增或修改畫面時先對照這份文件；規範要改時先改這裡，再改程式。
 
-畫的程式放在有畫面的 mod 各自的 `hooks/ui.tsx`（mod 不能 import 自己資料夾外的檔案），內容相同，由 `scripts/check-copies.sh` 檢查。目前有畫面的 mod：`subagent-dispatch`、`open-items`、`session-keeper`、`tool-guard`。只有 toast 和指令回應的 mod 不放 `ui.tsx`，照下面的「Toast」與「用詞」即可。
+畫的程式放在有畫面的 mod 各自的 `hooks/ui.tsx`（mod 不能 import 自己資料夾外的檔案），內容相同，由 `scripts/check-copies.sh` 檢查。目前有畫面的 mod：`subagent-dispatch`、`open-items`、`session-keeper`。只有 toast 和指令回應的 mod 不放 `ui.tsx`，照下面的「Toast」與「用詞」即可。
 
 ## 畫面種類
 
@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | Band（`AbovePrompt`） | 一兩行狀態或提問，畫在輸入框上方 | subagent-dispatch 中斷提醒、open-items 計數、session-keeper 快取列 |
 | Pane | 要瀏覽或操作的內容 | subagent-dispatch 用量、open-items 清單 |
-| 確認框（Pane） | 擋住 Claude、等使用者回答 | tool-guard 確認執行 |
+| 確認框（Pane） | 擋住 Claude、等使用者回答 | 目前沒有 mod 使用（`ui.tsx` 保留 `CONFIRM`） |
 | Toast | 發生了一件事，看過就好 | 遮蔽了密鑰、省略了輸出 |
 | `ui.log` | 留在 transcript 裡的事件 | self-check 擋下「說完成卻沒驗證」 |
 | status | 沒有 Band 的介面（不是 terminal、desktop）才顯示 | 背景 agent 數 |
@@ -201,7 +201,7 @@ Pane 和 Band 上所有導覽按鈕和焦點列動作都要有 hotkey，並列�
 ## Pane
 
 - **開啟**：`$.ui.open({ id, title, focus: true, closeOnEscape: true })`。確認框不加 `closeOnEscape`，要明確按下執行或取消。
-- **標題**：mod 名稱開頭，要說明用途時接一個名詞，用 `pick`，例如 `subagent-dispatch usage`／`subagent-dispatch 用量`、`tool-guard confirm`／`tool-guard 確認`。只有一個 pane、用途就是 mod 名稱時只寫 mod 名稱（`open-items`）。
+- **標題**：mod 名稱開頭，要說明用途時接一個名詞，用 `pick`，例如 `subagent-dispatch usage`／`subagent-dispatch 用量`。只有一個 pane、用途就是 mod 名稱時只寫 mod 名稱（`open-items`）。
 - **提示列**：放在最下面，`marginTop={1}`，`<Text dimColor wrap="wrap">`。用 `ui.tsx` 的 `hintLine` 產生：
   - 每項寫成「鍵 動作」，項目之間用 ` · ` 分隔。
   - 最後一項是 `Esc closes`／`Esc 關閉`（確認框不列）。

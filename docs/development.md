@@ -66,7 +66,7 @@ scripts/first-install.sh [--local] [--keep] [--debug] [<mod>...]
 - 共用的程式每個 mod 各放一份，見下方「共用程式」。
 - 新增設定：在 mod 的 `SPECS` 加一筆（類別、型別、預設值、repo 規則、說明）；單一值同時在 `plugin.json` 的 `userConfig` 加一列，`/config` 才看得到。
 - 每個功能有自己的開關，一個功能出錯時跳過，不能拖垮整個 mod。
-- 不使用 emoji：mod 顯示的文字（band、狀態列、toast、面板）、程式碼、測試與文件都不用，狀態改用文字與顏色表達。只有明確指定要用 emoji 時例外，例如 `tool-guard` 檢查的 commit 標題格式。
+- 不使用 emoji：mod 顯示的文字（band、狀態列、toast、面板）、程式碼、測試與文件都不用，狀態改用文字與顏色表達。只有明確指定要用 emoji 時例外。
 - 測試引擎裡同一個事件不能註冊兩次 hook；要模擬其他 plugin 的行為時，改用測試裡的共用變數（`world`）。
 - `Button` 裡只能放文字與 `Text`，不能放 `Box`（見 [DESIGN.md](../DESIGN.md#控制項)）。
 - 用 `--plugin-dir` 開的測試 session 讀不到 `pluginConfigs["<mod>@cc-mod-trimtab"]`（key 變成 `<mod>` 或 `<mod>@inline`），所以測不到用 `/config` 常開的行為；這類行為只能測預設值與 `/<mod> on`，常開的等合併後由正式載入的 session 確認。

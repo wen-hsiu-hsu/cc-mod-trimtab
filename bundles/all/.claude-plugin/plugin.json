@@ -1,6 +1,6 @@
 {
   "name": "all",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Installs every cc-mod-trimtab mod at once; it has no hooks of its own",
   "author": {
     "name": "wen-hsiu hsu"
@@ -9,7 +9,6 @@
   "license": "MIT",
   "dependencies": [
     "secret-scrub",
-    "tool-guard",
     "output-trimmer",
     "subagent-dispatch",
     "open-items",

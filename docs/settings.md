@@ -53,12 +53,11 @@ What the repo file may do depends on the kind of setting. Values that break the 
 
 | Category | Setting | Repo file |
 | --- | --- | --- |
-| Protection | `commit_format` of `tool-guard` | Can only turn it on |
-| Protection | `allow` and `bypass_marker` of `secret-scrub`; `rm_skip_paths` of `tool-guard` | Cannot be set (they would loosen protection) |
+| Protection | `allow` and `bypass_marker` of `secret-scrub` | Cannot be set (they would loosen protection) |
 | Protection | `custom_rules` of `secret-scrub` | Cannot be set: JavaScript regular expressions have no timeout, and a rule that backtracks forever would hang every prompt |
 | Cost | `keep_warm`, `away_handoff`, `max_keeps`, `idle_minutes` of `session-keeper`; `distill`, `distill_every`, `min_context_k`, `idle_minutes` of `project-memory` | Can only turn off or lower the spending; `idle_minutes` of `project-memory` cannot be set |
-| General | Others (for example the thresholds of `output-trimmer`, `commit_pattern` and `strip_attribution` of `tool-guard`) | Can be set freely, except `language` and the `ledger` of `subagent-dispatch`, which cannot be set |
+| General | Others (for example the thresholds of `output-trimmer`) | Can be set freely, except `language` and the `ledger` of `subagent-dispatch`, which cannot be set |
 
 After you change a file, `/<mod> status` rereads it. At other times the files are read once when the session starts.
 
-Each mod's own settings, with defaults and ranges, are listed on its page: [secret-scrub](mods/secret-scrub.md#settings), [tool-guard](mods/tool-guard.md#settings), [output-trimmer](mods/output-trimmer.md#settings), [subagent-dispatch](mods/subagent-dispatch.md#settings), [session-keeper](mods/session-keeper.md#settings), [self-check](mods/self-check.md#settings), [project-memory](mods/project-memory.md#settings). `open-items` has no settings besides `language`.
+Each mod's own settings, with defaults and ranges, are listed on its page: [secret-scrub](mods/secret-scrub.md#settings), [output-trimmer](mods/output-trimmer.md#settings), [subagent-dispatch](mods/subagent-dispatch.md#settings), [session-keeper](mods/session-keeper.md#settings), [self-check](mods/self-check.md#settings), [project-memory](mods/project-memory.md#settings). `open-items` has no settings besides `language`.

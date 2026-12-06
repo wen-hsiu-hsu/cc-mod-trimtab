@@ -5,6 +5,9 @@ Repository releases are tagged `vX.Y.Z` and list the mod versions they ship.
 
 ## [Unreleased]
 
+- `tool-guard`: removed. It is no longer in the marketplace or the `all`
+  bundle (`all` 0.2.0); uninstall it with `/plugin uninstall tool-guard@cc-mod-trimtab`.
+  Its settings do nothing and can be deleted. See ADR 0035.
 - `self-check` 0.2.0:
   - Changed: `done_check` counts browser tools (chrome-devtools, playwright,
     claude-in-chrome) and scripts run with `node`, `python3` or `curl` as a
