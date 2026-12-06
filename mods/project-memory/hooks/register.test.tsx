@@ -583,6 +583,31 @@ test('asks once per session to propose a rule for the repo, and drops its file w
   expect(world.prompts[0]?.system).toContain('R1 commit 前先跑 lint | confirmed in 3 sessions | 每次 commit 前執行 npm run lint | 已在 CLAUDE.md')
 })
 
+const BUILTIN = '---\nname: use-bun\ndescription: this repo uses bun, not npm\nmetadata:\n  type: feedback\n---\n\nUse bun.\n'
+
+test('shows the model the memories the built-in memory wrote, and never writes them', async ($, on) => {
+  const world = engine(on, [actions({ op: 'add_memory', type: 'project', title: '另一條', evidence: 'e' })])
+  world.files.set(`${DIR}/feedback_bun.md`, BUILTIN)
+  await $.session.start(START)
+  world.state.turns = 1
+  await $.command.run({ command: 'project-memory', args: 'run' } as never)
+  expect(world.prompts[0]?.system).toContain('- use-bun | this repo uses bun, not npm')
+  expect(world.prompts[0]?.system).toContain('delete_memory it')
+  expect(world.files.get(`${DIR}/feedback_bun.md`)).toBe(BUILTIN)
+  expect(world.files.get(`${DIR}/MEMORY.md`)).not.toContain('feedback_bun.md')
+})
+
+test('a pm- memory the built-in memory already says can be deleted', async ($, on) => {
+  const world = engine(on, [actions({ op: 'delete_memory', id: 'M1', reason: '內建記憶已有', superseded_by: 'use-bun' })])
+  world.files.set(`${DIR}/feedback_bun.md`, BUILTIN)
+  world.files.set(`${DIR}/pm-project-a.md`, renderMemory(mem(), 'zh-TW'))
+  await $.session.start(START)
+  world.state.turns = 1
+  await $.command.run({ command: 'project-memory', args: 'run' } as never)
+  expect(world.files.get(`${DIR}/pm-project-a.md`)).toContain('superseded_by: use-bun')
+  expect(world.files.get(`${DIR}/feedback_bun.md`)).toBe(BUILTIN)
+})
+
 test('/project-memory set turns distilling off; status shows the memory and the settings', async ($, on) => {
   const world = engine(on, [REPLY])
   await $.session.start(START)

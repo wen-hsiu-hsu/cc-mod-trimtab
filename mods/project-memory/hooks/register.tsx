@@ -3,8 +3,8 @@ import type { EngineInterface, PluginOptions, Register, Timer } from 'claude-cod
 
 import { configCommand, firstUse, LANGUAGE, loadConfig, nextExpiry, onLine, pick, resolve, type ConfigIO, type Lang, type Resolved, type Specs } from './config'
 import { MERGE_OPS, applyActions, changesNote, distillPrompt, latestProgress, mergePrompt, parseActions } from './distill'
-import type { Rejected } from './distill'
-import { FILE_PREFIX, INDEX_CAP, INDEX_FILE, indexEntries, joinLive, listLines, listed, notesOf, readStore, renderMemory, renderRule, splitLive, storeOf, updateIndex, withActiveDay } from './notes'
+import type { External, Rejected } from './distill'
+import { FILE_PREFIX, INDEX_CAP, INDEX_FILE, indexEntries, joinLive, listLines, listed, notesOf, parseFile, readStore, renderMemory, renderRule, splitLive, storeOf, updateIndex, withActiveDay } from './notes'
 import type { Gone, Notes, RepoStore } from './notes'
 import { PROGRESS_FILE, progressForPrompt, renderProgress, withExclude } from './progress'
 import { PROMOTE_DESCRIPTION, PROMOTE_MIN_COUNT, PROMOTE_SCHEMA, PROMOTE_TOOL, applyPlaced, markAsked, promoteItems, promoteReport, promoteText, readReport } from './promote'
@@ -144,6 +144,24 @@ async function ownFiles($: EngineInterface, dir: string): Promise<{ file: string
   return files
 }
 
+// The memories the built-in memory wrote: the other `.md` files of the folder. Read-only for this mod.
+async function externalMemories($: EngineInterface, dir: string): Promise<External[]> {
+  let entries: { name: string; kind: string }[] = []
+  try {
+    entries = await $.fs.list(dir)
+  } catch {
+    return []
+  }
+  const found: External[] = []
+  for (const entry of entries) {
+    if (entry.kind !== 'file' || !entry.name.endsWith('.md') || entry.name === INDEX_FILE || entry.name.startsWith(FILE_PREFIX)) continue
+    const p = parseFile(await readText($, `${dir}/${entry.name}`))
+    found.push({ ...(p.type ? { type: p.type } : {}), name: p.name || entry.name.replace(/\.md$/, ''), description: p.description })
+  }
+
+  return found
+}
+
 // Each memory and rule file's refs no longer found: the file gone, or its anchor no longer in it.
 // A file that cannot be read counts as found.
 async function gonePaths($: EngineInterface, notes: Notes, root: string): Promise<Map<string, Gone[]>> {
@@ -276,7 +294,7 @@ async function distill($: EngineInterface, lang: Lang, why: string, snap?: Snaps
     const day = localStamp(started).slice(0, 10)
     const r = await ask(
       $,
-      distillPrompt(transcript.found ? mark?.anchor : undefined, live, store.activeDays, progressForPrompt(await readText($, `${root}/${PROGRESS_FILE}`)), await gonePaths($, live, root), lang),
+      distillPrompt(transcript.found ? mark?.anchor : undefined, live, store.activeDays, progressForPrompt(await readText($, `${root}/${PROGRESS_FILE}`)), await gonePaths($, live, root), lang, await externalMemories($, dir)),
       `=== TRANSCRIPT ===\n${transcript.text || '(no new conversation)'}\n=== END OF TRANSCRIPT ===\n\nOutput ACTIONS as the system prompt instructs.`,
     )
     if (!r.isAnswered) {

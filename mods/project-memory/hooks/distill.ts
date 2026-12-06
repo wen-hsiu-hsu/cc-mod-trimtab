@@ -71,7 +71,12 @@ const FORMAT = [
   'Every line must be valid JSON: write double quotes inside a string as \\", and no line breaks.',
 ]
 
-export function distillPrompt(anchor: string | undefined, notes: Notes, activeDays: readonly string[], progress: string, gone: ReadonlyMap<string, Gone[]> = new Map(), lang: Lang = 'en') {
+// A memory the built-in memory wrote (no `pm-` prefix): shown so nothing is recorded twice, never edited.
+export type External = { type?: string; name: string; description: string }
+const EXTERNAL_MAX = 300
+const externalLine = (e: External) => `- ${[e.type && `[${e.type}]`, e.name, e.description && `| ${e.description}`].filter(Boolean).join(' ')}`.slice(0, EXTERNAL_MAX)
+
+export function distillPrompt(anchor: string | undefined, notes: Notes, activeDays: readonly string[], progress: string, gone: ReadonlyMap<string, Gone[]> = new Map(), lang: Lang = 'en', external: readonly External[] = []) {
   return [
     'You work in the background on the conversation record attached to the user message, so that future work in this workspace goes better. You have no tools: output only the specified format, and a program writes the files.',
     ...common(lang),
@@ -81,6 +86,9 @@ export function distillPrompt(anchor: string | undefined, notes: Notes, activeDa
     `A message that begins with ${TAG} was injected by this program: use it as reference only, never as evidence, and never to raise a count.`,
     '',
     ...numbered(notes, activeDays, gone),
+    '',
+    'Memories written by Claude Code itself (read-only: you cannot edit or delete them, and you must not record anything they already say):',
+    ...(external.length > 0 ? external.map(externalLine) : ['(none)']),
     '',
     '1. Memories: confirmed facts worth remembering for later work. People see only the title in MEMORY.md, so it must be clear at a glance.',
     'Types: user (the user\'s preferences and ways of working), feedback (approaches the user corrected, or confirmed to work), project (decisions, constraints and reasons that cannot be derived from the code or git), reference (where external information lives).',
@@ -93,6 +101,7 @@ export function distillPrompt(anchor: string | undefined, notes: Notes, activeDa
     'Do not record: what can be derived from the code, what CLAUDE.md already says, progress and to-dos, state that goes stale, which code was changed this time, guesses, any key or credential.',
     'Ask yourself: a month from now, in a new conversation in this workspace, is this entry still correct and still useful?',
     'Compare with the current memories: the same meaning, leave it; an addition or correction, update_memory; overturned, delete_memory; prefer update_memory, and never write a reworded duplicate.',
+    'When a memory above (M1, M2, …) says the same as one of the memories written by Claude Code itself, delete_memory it (superseded_by: that memory\'s name) and do not add it again.',
     'delete_memory and delete_rule do not delete the file but mark it invalid: when a new entry replaces it, fill superseded_by (a current number such as "M4", or the new entry\'s title).',
     'For entries marked "no longer found" (a file gone, or its anchor no longer in it): if the file was only renamed or moved, or the anchor only renamed (the conversation or the paths show it), update with the new paths and anchors; if what it says no longer holds, delete to mark it invalid; if you cannot tell, leave it.',
     'When the same thing is confirmed again in this conversation (used again, the user confirms it again, or a tool result proves it), use confirm_memory to add one piece of evidence; an archived entry that is confirmed comes back.',
