@@ -21,7 +21,7 @@ A trim tab is the small flap on a rudder that steers the whole ship. These mods 
 | [`subagent-dispatch`](docs/mods/subagent-dispatch.md) | Brings interrupted background agents back with one key, and shows where your tokens went: main session, subagents, models, every spawn. |
 | [`open-items`](docs/mods/open-items.md) | Keeps undecided questions and deferred items outside the context, counts them above the prompt box, and quotes one back in a key press. |
 | [`session-keeper`](docs/mods/session-keeper.md) | Shows the prompt cache state on desktop, and, once turned on, keeps a 1h cache warm while you are away and offers a handoff to a fresh session when the context gets expensive. |
-| [`self-check`](docs/mods/self-check.md) | Asks Claude to find the cause when the same tool fails twice the same way, and to verify before it says "done" after editing code. |
+| [`self-check`](docs/mods/self-check.md) | Asks Claude to find the cause when the same tool fails three times the same way, and to verify before it says "done" after editing code. |
 | [`project-memory`](docs/mods/project-memory.md) | Once turned on, distills each conversation in the background into Claude Code's own memory and a progress file; also reads Claude Code's own memories so nothing is recorded twice. |
 
 ## Quick start

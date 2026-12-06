@@ -1,11 +1,14 @@
-// The two nudges as pure logic (no $): the same failure twice in a row, and a claim of done with nothing verified.
+// The two nudges as pure logic (no $): the same failure three times in a row, and a claim of done with nothing verified.
 // Adapted from hooks/loops.ts of cablate/ctx-handoff-mod v0.5.0 (MIT, commit 3a06bc8).
 
 import { pick, type Lang } from './config'
 
 export const TAG = '[self-check]'
 
-// ---------- Repeated failure: one tool failing twice in a row for the same reason ----------
+// ---------- Repeated failure: one tool failing three times in a row for the same reason ----------
+
+// Two in a row are often one batch of parallel calls, answered before a nudge could change anything.
+const NUDGE_AT = 3
 
 export type Streak = { sig: string; count: number; isNudged: boolean }
 
@@ -28,23 +31,26 @@ export function failureSignature(text: string | undefined): string {
     .slice(0, MAX_SIG)
 }
 
-// The error as quoted to Claude: its first non-empty line, up to 80 characters.
+// The error as quoted to Claude: its first non-empty line that says more than a label, up to 80 characters.
+// Lines that only label an error: playwright's `### Error`, Bash's `Exit code 1`, a bare tag.
+const LABEL = /^(?:#+\s*error:?|exit code \d+|<\/?[\w-]+>)$/i
+
 function briefOf(text: string | undefined): string {
   const line =
     (text ?? '')
       .split('\n')
       .map(l => l.trim())
-      .find(Boolean) ?? ''
+      .find(l => l !== '' && !LABEL.test(l)) ?? ''
 
   return line.length > 80 ? `${line.slice(0, 80)}…` : line
 }
 
 // Added to the tool result for Claude only, so always English.
 export function retryNudgeText(tool: string, text: string | undefined): string {
-  return `${TAG} This tool (${tool}) failed twice in a row for the same reason (${briefOf(text) || 'no error text'}). Find the cause and change your approach instead of retrying as is.`
+  return `${TAG} This tool (${tool}) failed three times in a row for the same reason (${briefOf(text) || 'no error text'}). Find the cause and change your approach instead of retrying as is.`
 }
 
-// Records one tool result; the second failure with the same signature returns the nudge, once per streak.
+// Records one tool result; the third failure with the same signature returns the nudge, once per streak.
 // key: the caller (main thread or subagent) plus the tool; a success clears it.
 export function trackFailure(
   streaks: Map<string, Streak>,
@@ -70,7 +76,7 @@ export function trackFailure(
     return undefined
   }
   prev.count += 1
-  if (prev.count < 2 || prev.isNudged) {
+  if (prev.count < NUDGE_AT || prev.isNudged) {
     return undefined
   }
   prev.isNudged = true
@@ -96,6 +102,10 @@ const NOT_RUNNING = new Set([
   'ls', 'cat', 'echo', 'grep', 'rg', 'find', 'head', 'tail', 'git', 'cd', 'mkdir', 'rm', 'cp', 'mv',
   'sed', 'awk', 'type', 'wc', 'diff', 'open', 'pwd', 'which', 'printf',
 ])
+// Running a script (a measurement, a request to the page) checks too.
+const SCRIPT_RUNNERS = new Set(['node', 'python', 'python3', 'deno', 'bun', 'tsx', 'curl'])
+// Browser tools: looking at the page is how a page is verified.
+const BROWSER_TOOL = /^mcp__[\w-]*(?:chrome|playwright|browser)[\w-]*__/i
 const CHECK_WORDS =
   /\b(tests?|pytest|unittest|jest|vitest|mocha|rspec|phpunit|tsc|typecheck|lint|eslint|biome|ruff|mypy|pyright|flake8|clippy|check|build|compile|verify|validate|vet)\b/i
 
@@ -104,7 +114,7 @@ export function isCheckCommand(command: string | undefined): boolean {
   return (command ?? '').split(/&&|\|\||;|\||\n/).some(seg => {
     const first = (seg.trim().split(/\s+/)[0] ?? '').replace(/^.*[\\/]/, '').toLowerCase()
 
-    return first !== '' && !NOT_RUNNING.has(first) && CHECK_WORDS.test(seg)
+    return first !== '' && !NOT_RUNNING.has(first) && (SCRIPT_RUNNERS.has(first) || CHECK_WORDS.test(seg))
   })
 }
 
@@ -120,7 +130,7 @@ export function noteCall(work: Work, tool: string, input: Record<string, unknown
       return
     }
     work.lastEdit = work.seq
-  } else if ((tool === 'Bash' || tool === 'PowerShell') && typeof input.command === 'string' && isCheckCommand(input.command)) {
+  } else if (BROWSER_TOOL.test(tool) || ((tool === 'Bash' || tool === 'PowerShell') && typeof input.command === 'string' && isCheckCommand(input.command))) {
     work.lastCheck = work.seq
   }
 }
@@ -146,8 +156,8 @@ export function claimsDone(message: string | undefined): boolean {
 // The Stop block reason: the person sees it too, so it follows the language.
 export function doneCheckText(lang: Lang): string {
   return pick(lang, {
-    en: `${TAG} You said it is done, but this turn edited code files and ran no tests, build or check afterwards. Run the relevant verification and report the result; if you cannot verify, say what was not verified.`,
-    'zh-TW': `${TAG} 你說完成了，但這一輪改了程式檔之後沒有跑任何測試、建置或檢查。請跑相關的驗證並附上結果；如果沒辦法驗證，改口說明哪些沒驗證。`,
+    en: `${TAG} You said it is done, but this turn edited code files and ran no tests, build or check afterwards. Run the relevant verification and report the result; if you already verified it in a browser or with a script, say what you did; if you cannot verify, say what was not verified.`,
+    'zh-TW': `${TAG} 你說完成了，但這一輪改了程式檔之後沒有跑任何測試、建置或檢查。請跑相關的驗證並附上結果；如果已經用瀏覽器或腳本驗證過，直接說明做了什麼；如果沒辦法驗證，改口說明哪些沒驗證。`,
   })
 }
 

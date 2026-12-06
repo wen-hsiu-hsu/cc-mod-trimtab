@@ -1,7 +1,7 @@
 {
   "name": "self-check",
-  "version": "0.1.1",
-  "description": "Guard-rail reminders for Claude: when the same tool fails twice in a row for the same reason it is asked to find the cause first; when it says done after editing code without verifying, the stop is blocked once",
+  "version": "0.2.0",
+  "description": "Guard-rail reminders for Claude: when the same tool fails three times in a row for the same reason it is asked to find the cause first; when it says done after editing code without verifying, the stop is blocked once",
   "author": {
     "name": "wen-hsiu hsu"
   },
@@ -11,7 +11,7 @@
     "retry_nudge": {
       "type": "boolean",
       "title": "Repeated failure reminder",
-      "description": "When the same tool fails twice in a row for the same reason, ask Claude after the second result to find the cause first.",
+      "description": "When the same tool fails three times in a row for the same reason, ask Claude after the third result to find the cause first.",
       "default": true
     },
     "done_check": {

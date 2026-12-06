@@ -21,7 +21,7 @@ trim tab（配平片）是舵上那片小小的板子，用很小的力氣帶動
 | [`subagent-dispatch`](docs/mods/subagent-dispatch.zh-TW.md) | 被中斷的背景 agent 按一個鍵就重派，並列出 token 花在哪：主 session、subagent、各模型、每一次派出。 |
 | [`open-items`](docs/mods/open-items.zh-TW.md) | 把待決定的問題與延後的項目存在 context 之外，在輸入框上方顯示數量，按一個鍵就引用回來。 |
 | [`session-keeper`](docs/mods/session-keeper.zh-TW.md) | 在 desktop 顯示 prompt cache 狀態；開啟後，離開時讓 1h 快取保持溫熱，context 變貴時提議交接到新 session。 |
-| [`self-check`](docs/mods/self-check.zh-TW.md) | 同一個工具連續兩次同樣失敗時，請 Claude 先找原因；改了程式要說「完成」前，請它先驗證。 |
+| [`self-check`](docs/mods/self-check.zh-TW.md) | 同一個工具連續三次同樣失敗時，請 Claude 先找原因；改了程式要說「完成」前，請它先驗證。 |
 | [`project-memory`](docs/mods/project-memory.zh-TW.md) | 開啟後在背景把對話整理進 Claude Code 內建的 memory 與進度檔；也讀 Claude Code 自己寫的記憶，同一件事不會記兩次。 |
 
 ## 快速開始

@@ -13,8 +13,8 @@ export const SPECS: Specs = {
     default: true,
     repo: 'any',
     description: {
-      en: 'When the same tool fails twice in a row for the same reason, ask Claude to find the cause first',
-      'zh-TW': '同一個工具連續兩次因同樣原因失敗時，請 Claude 先找出原因',
+      en: 'When the same tool fails three times in a row for the same reason, ask Claude to find the cause first',
+      'zh-TW': '同一個工具連續三次因同樣原因失敗時，請 Claude 先找出原因',
     },
   },
   done_check: {

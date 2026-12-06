@@ -5,6 +5,13 @@ Repository releases are tagged `vX.Y.Z` and list the mod versions they ship.
 
 ## [Unreleased]
 
+- `self-check` 0.2.0:
+  - Changed: `done_check` counts browser tools (chrome-devtools, playwright,
+    claude-in-chrome) and scripts run with `node`, `python3` or `curl` as a
+    check, so a page verified in the browser is no longer blocked. The block
+    message says a check already made can simply be described.
+  - Changed: `retry_nudge` waits for three failures in a row instead of two,
+    and quotes the line after a bare `### Error` or `Exit code N` label.
 - `project-memory` 0.3.0:
   - Added: distill also reads the other `.md` files of the memory folder (the
     ones Claude Code's own memory writes) and does not record what they

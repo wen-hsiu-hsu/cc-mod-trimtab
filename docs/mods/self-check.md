@@ -10,8 +10,8 @@ Guard-rail reminders for Claude. They never block you: they catch Claude retryin
 
 ## What it does
 
-- **Repeated failure** (`retry_nudge`): when the same tool fails twice in a row for the same reason (the error text is identical after paths and numbers are removed), it asks Claude, after the second result, to find the cause first and not retry unchanged.
-- **Done without verifying** (`done_check`): when Claude edited code files this turn (Edit / Write, not documents such as `.md` or `.txt`, and not edits by subagents), did not run tests, a build or a check afterward, and the reply says the work is done, it blocks that stop once and asks Claude to verify. It does not block if the reply says it did not verify.
+- **Repeated failure** (`retry_nudge`): when the same tool fails three times in a row for the same reason (the error text is identical after paths and numbers are removed), it asks Claude, after the third result, to find the cause first and not retry unchanged. Two in a row are often one batch of parallel calls, too late for a reminder to change anything.
+- **Done without verifying** (`done_check`): when Claude edited code files this turn (Edit / Write, not documents such as `.md` or `.txt`, and not edits by subagents), did not run tests, a build or a check afterward, and the reply says the work is done, it blocks that stop once and asks Claude to verify. Tests, builds, lint and the like count as checks, and so do commands that run a script (`node`, `python3`, `curl`) and browser tools (chrome-devtools, playwright, claude-in-chrome and others). It does not block if the reply says it did not verify.
 - If it hits an error, it skips and does not affect tool calls or stops.
 
 ## Settings

@@ -4,7 +4,7 @@ import { describe, expect, mock, test, type Engine } from 'claude-code/testing'
 import { claimsDone, doneCheck, failureSignature, freshWork, isCheckCommand, noteCall, trackFailure } from './loops'
 import type { Streak } from './loops'
 
-const NUDGE = 'failed twice in a row for the same reason'
+const NUDGE = 'failed three times in a row for the same reason'
 
 describe('failureSignature', () => {
   test('treats errors that differ only in paths, numbers and spacing as one', () => {
@@ -18,14 +18,16 @@ describe('failureSignature', () => {
 })
 
 describe('trackFailure', () => {
-  test('nudges on the second same failure, once per streak; a success or a new error starts over', () => {
+  test('nudges on the third same failure, once per streak; a success or a new error starts over', () => {
     const streaks = new Map<string, Streak>()
     const call = (isError: boolean, text?: string) => trackFailure(streaks, 'Bash', 'Bash', isError, text)
     expect(call(true, 'boom 1')).toBeUndefined()
-    expect(call(true, 'boom 2')).toContain(NUDGE)
-    expect(call(true, 'boom 3')).toBeUndefined()
-    expect(call(false)).toBeUndefined()
+    expect(call(true, 'boom 2')).toBeUndefined()
+    expect(call(true, 'boom 3')).toContain(NUDGE)
     expect(call(true, 'boom 4')).toBeUndefined()
+    expect(call(false)).toBeUndefined()
+    expect(call(true, 'boom 5')).toBeUndefined()
+    expect(call(true, 'other error')).toBeUndefined()
     expect(call(true, 'other error')).toBeUndefined()
     expect(call(true, 'other error')).toContain(NUDGE)
   })
@@ -41,11 +43,22 @@ describe('trackFailure', () => {
     const streaks = new Map<string, Streak>()
     expect(trackFailure(streaks, 'Read', 'Read', true, 'no such file\nmore')).toBeUndefined()
     expect(trackFailure(streaks, 'Bash', 'Bash', true, 'no such file\nmore')).toBeUndefined()
+    expect(trackFailure(streaks, 'Read', 'Read', true, 'no such file\nmore')).toBeUndefined()
     const nudge = trackFailure(streaks, 'Read', 'Read', true, 'no such file\nmore')
     expect(nudge).toStartWith('[self-check] ')
     expect(nudge).toContain('Read')
     expect(nudge).toContain('no such file')
     expect(nudge).not.toContain('more')
+  })
+
+  test('quotes the line after a bare error label', () => {
+    const streaks = new Map<string, Streak>()
+    const text = '### Error\nTimeoutError: page.goto: Timeout 30000ms exceeded'
+    trackFailure(streaks, 'pw', 'browser_navigate', true, text)
+    trackFailure(streaks, 'pw', 'browser_navigate', true, text)
+    const nudge = trackFailure(streaks, 'pw', 'browser_navigate', true, text)
+    expect(nudge).toContain('TimeoutError')
+    expect(nudge).not.toContain('### Error')
   })
 })
 
@@ -60,10 +73,13 @@ describe('isCheckCommand', () => {
       'claude plugin test mods/self-check',
       'npm run build',
       'make lint',
+      'node measure.js',
+      'cd site && python3 check_layout.py',
+      'curl -s localhost:3000 | grep title',
     ]) {
       expect(isCheckCommand(command)).toBe(true)
     }
-    for (const command of ['ls tests/', 'cat test.js', 'git commit -m "add tests"', 'grep -rn check src', 'echo done', 'node run.js', '']) {
+    for (const command of ['ls tests/', 'cat test.js', 'git commit -m "add tests"', 'grep -rn check src', 'echo done', '']) {
       expect(isCheckCommand(command)).toBe(false)
     }
   })
@@ -93,6 +109,17 @@ describe('doneCheck', () => {
     noteCall(work, 'Edit', { file_path: 'src/a.ts' }, false)
     noteCall(work, 'Bash', { command: 'npm test' }, true)
     expect(doneCheck(work, '完成了', false)).toBeUndefined()
+  })
+
+  test('counts a look in the browser after the edit as a check', () => {
+    const work = freshWork()
+    noteCall(work, 'Edit', { file_path: 'src/a.ts' }, false)
+    noteCall(work, 'mcp__chrome-devtools__take_screenshot', {}, false)
+    expect(doneCheck(work, '完成了', false)).toBeUndefined()
+    const before = freshWork()
+    noteCall(before, 'mcp__playwright__browser_navigate', {}, false)
+    noteCall(before, 'Edit', { file_path: 'src/a.ts' }, false)
+    expect(doneCheck(before, '完成了', false)).toContain('[self-check]')
   })
 
   test('asks again when the code is edited after the check', () => {
@@ -180,10 +207,11 @@ test('an interrupted turn does not carry its edits into the next', async ($, on)
   expect((await stop($, '完成了。')).block).toBeUndefined()
 })
 
-test('adds the nudge to the second same failure', async ($, on) => {
+test('adds the nudge to the third same failure', async ($, on) => {
   engine(on, { text: 'Error: cannot find module ./a at line 3' })
   const first = await $.tool.call({ tool: 'Bash', command: 'node a.js' } as never)
   expect(first.context ?? []).toEqual([])
+  await $.tool.call({ tool: 'Bash', command: 'node a.js' } as never)
   const second = await $.tool.call({ tool: 'Bash', command: 'node a.js' } as never)
   expect(second.isError).toBe(true)
   expect((second.context ?? []).join('')).toContain(NUDGE)
@@ -191,6 +219,7 @@ test('adds the nudge to the second same failure', async ($, on) => {
 
 test('adds no nudge when retry_nudge is off', { options: { retry_nudge: false } }, async ($, on) => {
   engine(on, { text: 'Error: cannot find module ./a' })
+  await $.tool.call({ tool: 'Bash', command: 'node a.js' } as never)
   await $.tool.call({ tool: 'Bash', command: 'node a.js' } as never)
   const second = await $.tool.call({ tool: 'Bash', command: 'node a.js' } as never)
   expect(second.context ?? []).toEqual([])
