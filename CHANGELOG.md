@@ -17,7 +17,9 @@ Repository releases are tagged `vX.Y.Z` and list the mod versions they ship.
 | `all` | 0.2.0 |
 
 - `tool-guard`: removed. It is no longer in the marketplace or the `all`
-  bundle (`all` 0.2.0); uninstall it with `/plugin uninstall tool-guard@cc-mod-trimtab`.
+  bundle (`all` 0.2.0); uninstall it from a terminal with
+  `claude plugin uninstall tool-guard@cc-mod-trimtab --scope user` (`/plugin
+  uninstall` inside a session may look in the project scope and not find it).
   Its settings do nothing and can be deleted. See ADR 0035.
 - `self-check` 0.2.0:
   - Changed: `done_check` counts browser tools (chrome-devtools, playwright,
