@@ -296,11 +296,13 @@ async function readHistory($: EngineInterface, lang: Lang, query: string): Promi
 }
 
 // Keys the repo's items were kept under before: the session root, which was a worktree's or a
-// subfolder's own path. Read once into the repo's key, then removed.
+// subfolder's own path. Read once into the repo's key, then removed. Child keys only count inside
+// a repo: a plain folder's key must not swallow the repos below it.
 async function legacyKeys($: EngineInterface, key: string): Promise<string[]> {
   const old = `items:${await $.session.root()}`
+  const isRepo = ((await $.session.repo()) ?? null) !== null
 
-  return (await $.store.keys()).filter(k => k !== key && (k === old || k.startsWith(`${key}/`)))
+  return (await $.store.keys()).filter(k => k !== key && (k === old || (isRepo && k.startsWith(`${key}/`))))
 }
 
 // Merges this session's list into the stored one and writes it back, on every change: a session

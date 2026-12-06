@@ -609,6 +609,15 @@ test('outside a repository the session root is the key', async ($, on) => {
   expect(store.has('items:/tmp/x')).toBe(true)
 })
 
+test('a session in a plain folder leaves the repos below it alone', async ($, on) => {
+  const child = { id: 'o1', kind: 'deferred', text: '補文件', source: 'model', isDone: false, createdAt: 0 }
+  const store = engine(on, { 'items:/work/repo-a': [child] }, { root: '/work', repoRoot: null })
+  await started($)
+  await $.tool.call({ tool: TRACK, action: 'add', kind: 'bug', text: 'x' } as never)
+  expect(readStored(store.get('items:/work/repo-a')).items.map(i => i.text)).toEqual(['補文件'])
+  expect(readStored(store.get('items:/work')).items.map(i => i.text)).toEqual(['x'])
+})
+
 test('resolving an unknown id answers with the open list', async ($, on) => {
   engine(on)
   await started($)
