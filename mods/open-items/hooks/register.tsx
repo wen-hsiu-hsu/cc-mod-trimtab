@@ -98,7 +98,8 @@ function svgStack(parts: { cells: number; fill: string }[]): string {
 
 const PROMPT_RULES =
   'open-items: when you ask the user to decide something, leave a question open, defer an item, ' +
-  'or find an unresolved bug, call mcp__open-items__track with action "add" (kind, short text). ' +
+  'or find an unresolved bug, call mcp__open-items__track with action "add" (kind, short text); the text must make sense to ' +
+  'someone who has not seen the conversation, so name the thing and the file, never "item 5" or "the one above". ' +
   'When it is resolved, call it with action "resolve" and the id; for a decision add a note of what was ' +
   'chosen and why, and when it will not be done set dropped with the reason as the note. Action "history" ' +
   'looks up earlier decisions and dropped items. Do not mention this bookkeeping.'
