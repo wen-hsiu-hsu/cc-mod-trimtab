@@ -16,6 +16,7 @@
 | 一次裝全部 mod 的總包 `all`（沒有 hook，只列依賴） | `bundles/all/`（[ADR 0030](adr/0030-install-all-through-a-bundle.md)） |
 | mod 說明文件裡的預覽圖（實際 pane 擷取的 SVG） | `docs/images/<mod>/`，由 `scripts/capture-pane.py` 產生 |
 | 還沒做的事、暫緩與不做的提案、已知問題、查證結果 | [`ROADMAP.md`](../ROADMAP.md) |
+| 定期回顧各 mod 的實際用量：流程、研究 prompt、觀察清單 | [`docs/usage-review.md`](usage-review.md) |
 | 每個版本改了什麼 | [`CHANGELOG.md`](../CHANGELOG.md) |
 | 保護範圍與回報方式 | [`SECURITY.md`](../SECURITY.md) |
 

@@ -5,6 +5,8 @@ cc-mod-trimtab 還沒做的事：待辦、待實測、暫緩與不做的提案�
 ## 已知問題
 
 - 安裝時 CLI 提示「userConfig options not yet set」：沒設定的值用預設，不影響使用（寫在[安裝與更新](docs/install.zh-TW.md)）。
+- `open-items` 有 5 個測試在 master 上失敗，錯誤是 `HooksError: no implementation for ui.focus`（例如「the pane acts on the focused row…」「the wording is English by default…」）。原因推測是測試引擎不支援 `ui.focus`，CI 可能因此一直失敗。
+- `output-trimmer` 偶爾沒裁：2026-11-10 photography-gallery 的 session `d08ce2e5` 有一筆 409 行的 Bash 結果沒被裁，同一個 session 前一筆有裁，兩筆不是並行呼叫，從程式碼看不出原因，要先做最小重現。
 
 ## 待實測
 
