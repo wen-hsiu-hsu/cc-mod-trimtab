@@ -6,7 +6,7 @@ import { configCommand, firstUse, LANGUAGE, loadConfig, nextExpiry, onLine, pick
 import { TONE } from './ui'
 import { PROGRESS_FILE, handoffConfig, handoffDraft, handoffPrompt, isColdAndLarge, renderHandoff, thresholdOf, withExclude } from './handoff'
 import type { HandoffConfig } from './handoff'
-import { KEEP_PROMPT, keepConfig, keepDueAt, skipReason } from './keep'
+import { KEEP_PROMPT, isLastKeep, keepConfig, keepDueAt, skipReason } from './keep'
 import type { KeepConfig } from './keep'
 import { EMPTY, fmtTokens, record, segments, toolsKey, ttlFromTranscript } from './meter'
 
@@ -127,7 +127,7 @@ async function keepWarm($: EngineInterface, keeper: Keeper): Promise<void> {
 
       return
     }
-    const isLast = before.keeps + 1 >= keeper.config.maxKeeps
+    const isLast = isLastKeep(before, await $.clock.now(), keeper.config)
     const threshold = thresholdOf(await $.env.get('CLAUDE_CTX_GUARD_TOKENS'))
     const isSummary = isLast && keeper.handoff.isAwayOn && before.lastInput >= threshold
     await notice($, keeper.lang, isSummary ? 'away_handoff' : 'keep_warm')
@@ -141,7 +141,7 @@ async function keepWarm($: EngineInterface, keeper: Keeper): Promise<void> {
         : { ...m, keeps, ...(result.isAnswered ? { lastAt: at } : {}) },
     )
     await update($, now, () => at)
-    const count = `${keeps}/${keeper.config.maxKeeps}`
+    const count = keeper.config.until === undefined ? `${keeps}/${keeper.config.maxKeeps}` : `${keeps}`
     if (!result.isAnswered) {
       // Not re-armed: by the next due time the entry has lapsed anyway.
       $.ui.log(`keep warm ${count} failed: ${result.reason}`, { to: 'debug' })
@@ -381,7 +381,7 @@ export const register: Register = (on, options) => {
   // Re-read at session start, after `/session-keeper set|on|off` and when a feature switched on for
   // a while runs out; `/config` changes reload the module.
   const apply = (resolved: Resolved) => {
-    keeper.config = keepConfig(resolved.values)
+    keeper.config = { ...keepConfig(resolved.values), until: resolved.until.keep_warm }
     keeper.handoff = handoffConfig(resolved.values)
     keeper.lang = resolved.lang
   }
@@ -636,7 +636,7 @@ export const register: Register = (on, options) => {
     const { Box, Button, Text } = $.ui.resolve(e)
 
     // The desktop's proportional font packs ' · ' tight, so the parts are spaced by the layout instead.
-    const parts = segments(current, at, keeper.config.maxKeeps).flatMap((part, i) => [
+    const parts = segments(current, at, keeper.config.until === undefined ? keeper.config.maxKeeps : undefined).flatMap((part, i) => [
       ...(i > 0 ? [<Text dimColor>·</Text>] : []),
       part.tone === 'dim' ? <Text dimColor>{part.text}</Text> : <Text color={TONE_COLOR[part.tone]}>{part.text}</Text>,
     ])

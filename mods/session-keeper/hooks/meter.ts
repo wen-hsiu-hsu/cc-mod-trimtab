@@ -131,7 +131,7 @@ export function fmtClock(ms: number): string {
 // 'dim' is normal, 'warn' needs attention (yellow), 'hot' is the cold cache (red).
 export type Segment = { text: string; tone: 'dim' | 'warn' | 'hot' }
 
-export function segments(meter: CacheMeter, now: number, maxKeeps = 0): Segment[] {
+export function segments(meter: CacheMeter, now: number, maxKeeps?: number): Segment[] {
   if (meter.readTokens + meter.writeTokens === 0) {
     return [{ text: '—', tone: 'dim' }]
   }
@@ -151,7 +151,7 @@ export function segments(meter: CacheMeter, now: number, maxKeeps = 0): Segment[
     )
   }
   if (meter.keeps > 0) {
-    parts.push({ text: `kept ${meter.keeps}/${maxKeeps}`, tone: 'dim' })
+    parts.push({ text: maxKeeps === undefined ? `kept ${meter.keeps}` : `kept ${meter.keeps}/${maxKeeps}`, tone: 'dim' })
   }
   parts.push({ text: `hit ${Math.round((meter.readTokens / meter.inputTokens) * 100)}%`, tone: 'dim' })
   if (meter.misses > 0) {

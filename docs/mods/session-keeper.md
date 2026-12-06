@@ -22,7 +22,7 @@ Keep warm and handoff are off by default. The cache state costs no tokens.
 
 | Feature | Model | When called | Amount each time | What is sent |
 | --- | --- | --- | --- | --- |
-| `keep_warm` keep the cache warm | Main conversation model (fork) | With a 1h cache and a context over 30k, after `idle_minutes` (55) idle minutes; at most `max_keeps` (3) times per idle period | One read of the whole cache (about the context size) plus about 1 output token | The exact prefix of the main conversation's last request (the whole conversation) |
+| `keep_warm` keep the cache warm | Main conversation model (fork) | With a 1h cache and a context over 30k, after `idle_minutes` (55) idle minutes; at most `max_keeps` (3) times per idle period when on permanently, and until the window ends when on for a while (`/session-keeper on keep_warm 5h`) | One read of the whole cache (about the context size) plus about 1 output token | The exact prefix of the main conversation's last request (the whole conversation) |
 | `away_handoff` offer a handoff when the cache has expired | Main conversation model (fork) | With a 1h cache, the last keep-warm call writes the handoff summary instead. If you choose handoff and no summary was prepared, it is written once more | One read of the whole cache plus about 1-2k output tokens for the summary. If the cache has expired, it is a full rewrite | Same as above |
 
 `/session-keeper handoff` is a command you run yourself. The switches do not limit it, and its cost is the same as the handoff summary.
@@ -53,11 +53,11 @@ It is drawn only on `desktop`. The CLI does not show it (the terminal already ha
 
 A 1h cache expires 1 hour after it was last read or written. After that, the next prompt must rewrite the whole context (the write price of a 1h cache is 2 times the input price). One cache read costs only 0.1 times and restarts the expiry time. So while idle, it uses `$.model.fork({ prompt: 'Reply with OK only' })` to send the main conversation a request with no tools, which reads the cache once.
 
-- **When it sends**: `idle_minutes` (default 55) minutes after the main conversation's last request (or the last keep). At most `max_keeps` (default 3) per idle period. After that, the cache expires as usual. A new request in the main conversation restarts the count.
+- **When it sends**: `idle_minutes` (default 55) minutes after the main conversation's last request (or the last keep). When on permanently (in settings), at most `max_keeps` (default 3) per idle period; after that, the cache expires as usual. When on for a while (`/session-keeper on keep_warm 5h`), `max_keeps` does not apply: a keep is due every `idle_minutes` until the window ends, and none is sent at or past its end. The last keep of a window is the one after which the next would be due at or past the end. A new request in the main conversation restarts the count.
 - **When it does not send**: the TTL is not 1h (a 5m cache has long expired at 55 minutes; it also does not send while the TTL is not yet known from the transcript), the last request's input is under 30k, the cache has already expired, or the conversation changed after `/clear`.
-- **Result**: on success, the cache expiry is counted from the send time, and the cache line on desktop shows `kept 1/3`. Success, failure and the reasons for not sending are written only to the debug log (`keep warm …`) and do not disturb the screen. The fork's usage does not count toward `hit`.
+- **Result**: on success, the cache expiry is counted from the send time, and the cache line on desktop shows `kept 1/3` (`kept 1` while on for a while, since there is no max). Success, failure and the reasons for not sending are written only to the debug log (`keep warm …`) and do not disturb the screen. The fork's usage does not count toward `hit`.
 - **Hot reload**: the timer is cleared. `session.start` schedules again from the last request time in `$.state`. If the planned time has already passed but the cache has not expired, it sends immediately.
-- **Settings**: the `keep_warm` switch, `idle_minutes` (5-59), `max_keeps` (1-10). When the context exceeds the handoff threshold, the last keep produces the handoff summary instead. See "Handoff" below.
+- **Settings**: the `keep_warm` switch, `idle_minutes` (5-59), `max_keeps` (1-10, only when on permanently). When the context exceeds the handoff threshold, the last keep produces the handoff summary instead. See "Handoff" below.
 
 The fork is the main conversation's last request plus one more message. The model, system prompt and tools are therefore the same, and it reads the main conversation's cache (type file: "the API serves that prefix from its cache"). After a model change (`/model`), the fork rewrites the whole context. The type file does not say whether a fork's cache read also restarts the 1h expiry. This page assumes the usual cache behavior (every hit restarts the timer). If the `read` amount in the debug log is close to 0 at the next keep, the cache was not extended.
 
@@ -78,7 +78,7 @@ When the context is large, continuing after the cache expired costs several time
 | --- | --- | --- | --- | --- |
 | `keep_warm` | off | | Can only turn it off | Keep a 1h cache warm while idle |
 | `idle_minutes` | 55 | 5-59 | Can only raise it | Idle minutes before a keep-warm is sent |
-| `max_keeps` | 3 | 1-10 | Can only lower it | Most keep-warms in one idle stretch |
+| `max_keeps` | 3 | 1-10 | Can only lower it | Most keep-warms in one idle stretch; does not apply while keep_warm is on for a while |
 | `away_handoff` | off | | Can only turn it off | Offer a handoff when the cache has expired |
 
 `CLAUDE_CTX_GUARD_TOKENS` (an environment variable, default 150000) sets the handoff threshold. For the layers and `/session-keeper on` / `off`, see [Settings](../settings.md).

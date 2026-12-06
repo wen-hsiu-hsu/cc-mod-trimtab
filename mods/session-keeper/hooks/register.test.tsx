@@ -2,7 +2,7 @@ import type { On, TurnUsage } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import type { CacheMeter } from '../types'
-import { KEEP_PROMPT, keepConfig, keepDueAt, skipReason } from './keep'
+import { KEEP_PROMPT, isLastKeep, keepConfig, keepDueAt, skipReason } from './keep'
 import { EMPTY, fmtDuration, fmtTokens, record, segments, toolsKey, ttlFromTranscript } from './meter'
 
 const MIN = 60_000
@@ -145,6 +145,24 @@ describe('keep', () => {
     expect(keepDueAt(warm, { ...config, isOn: false })).toBeNull()
   })
 
+  test('inside a temporary window the keeps are not capped, and none is due at or past its end', () => {
+    const window = { ...config, until: 300 * MIN }
+    expect(keepDueAt({ ...warm, keeps: 3 }, window)).toBe(55 * MIN)
+    expect(skipReason({ ...warm, keeps: 3 }, 's1', 55 * MIN, window)).toBeUndefined()
+    expect(keepDueAt({ ...warm, keeps: 4, lastAt: 220 * MIN }, window)).toBe(275 * MIN)
+    expect(keepDueAt({ ...warm, keeps: 5, lastAt: 275 * MIN }, window)).toBeNull()
+    expect(keepDueAt({ ...warm, lastAt: 245 * MIN }, window)).toBeNull()
+    expect(skipReason(warm, 's1', 300 * MIN, window)).toBe('window ended')
+  })
+
+  test('the last keep is the third, or the one whose next is due at or past the window end', () => {
+    expect(isLastKeep({ ...warm, keeps: 1 }, 0, config)).toBe(false)
+    expect(isLastKeep({ ...warm, keeps: 2 }, 0, config)).toBe(true)
+    const window = { ...config, until: 300 * MIN }
+    expect(isLastKeep({ ...warm, keeps: 2 }, 220 * MIN, window)).toBe(false)
+    expect(isLastKeep({ ...warm, keeps: 4 }, 245 * MIN, window)).toBe(true)
+  })
+
   test('keeps only a known 1h cache of a large context that is still warm', () => {
     expect(skipReason(warm, 's1', 55 * MIN, config)).toBeUndefined()
     expect(skipReason({ ...warm, ttl: '5m' }, 's1', 55 * MIN, config)).toBe('ttl 5m')
@@ -161,6 +179,7 @@ describe('keep', () => {
   test('shows the keeps on the line', () => {
     expect(segments({ ...warm, keeps: 1 }, MIN, 3).map(s => s.text)).toContain('kept 1/3')
     expect(segments(warm, MIN, 3).map(s => s.text)).not.toContain('kept 0/3')
+    expect(segments({ ...warm, keeps: 4 }, MIN).map(s => s.text)).toContain('kept 4')
   })
 })
 

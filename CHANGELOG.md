@@ -12,6 +12,10 @@ Repository releases are tagged `vX.Y.Z` and list the mod versions they ship.
     unchanged. A `handoff_gate` key left in your settings does nothing and can
     be deleted. The stored `gate-log` and `offered:*` keys are deleted once at
     session start.
+  - Changed: while `keep_warm` is on for a while (`/session-keeper on keep_warm 5h`),
+    `max_keeps` no longer caps the keeps: the cache is kept every
+    `idle_minutes` until the window ends, and the band shows `kept n` without a
+    max. Permanently on, `max_keeps` caps as before.
 - `output-trimmer` 0.1.2:
   - Fixed: reads written as several steps (`cd x; cat a`, `P=x; sed -n 1,9p $P`,
     `for f in *; do cat $f; done`) were trimmed. Every step is now checked,

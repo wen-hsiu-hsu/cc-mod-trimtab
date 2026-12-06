@@ -22,7 +22,7 @@
 
 | 功能 | 模型 | 何時呼叫 | 每次的量 | 送出的內容 |
 | --- | --- | --- | --- | --- |
-| `keep_warm` 保持快取 | 主對話模型（fork） | 1h 快取、context 超過 30k，閒置 `idle_minutes`（55）分鐘後；每段閒置最多 `max_keeps`（3）次 | 讀一次整段快取（≈ context 大小）＋約 1 個輸出 token | 主對話上一次請求的原樣前綴（整段對話） |
+| `keep_warm` 保持快取 | 主對話模型（fork） | 1h 快取、context 超過 30k，閒置 `idle_minutes`（55）分鐘後；常開時每段閒置最多 `max_keeps`（3）次；臨時開啟（`/session-keeper on keep_warm 5h`）時持續到時段結束 | 讀一次整段快取（≈ context 大小）＋約 1 個輸出 token | 主對話上一次請求的原樣前綴（整段對話） |
 | `away_handoff` 快取過期提議交接 | 主對話模型（fork） | 1h 快取時保持快取的最後一次改寫交接摘要；你選交接時若沒有預先寫好的摘要再寫一次 | 讀一次整段快取＋摘要約 1–2k 輸出 token；快取已過期時是整段重寫 | 同上 |
 
 `/session-keeper handoff` 是你自己下的指令，不受開關限制，費用和交接摘要相同。
@@ -53,11 +53,11 @@
 
 1h 快取在最後一次被讀寫後 1 小時過期，過期後下一則 prompt 要把整個 context 重寫一次（1h 快取的寫入價是輸入價的 2 倍）；讀一次快取只要 0.1 倍，並讓到期時間重新起算。所以閒置時用 `$.model.fork({ prompt: 'Reply with OK only' })` 對主對話送一個不帶工具的請求，讀一次快取。
 
-- **何時送**：主對話最後一次請求（或上一次保持）之後經過 `idle_minutes`（預設 55）分鐘。每段閒置最多 `max_keeps`（預設 3）次，用完後照常過期；主對話有新的請求就重新計算。
+- **何時送**：主對話最後一次請求（或上一次保持）之後經過 `idle_minutes`（預設 55）分鐘。常開（設定檔）時每段閒置最多 `max_keeps`（預設 3）次，用完後照常過期。臨時開啟（`/session-keeper on keep_warm 5h`）時 `max_keeps` 不適用：每隔 `idle_minutes` 保持一次，直到時段結束，到結束時間或之後不再送；時段裡的最後一次是「再下一次會落在結束時間或之後」的那一次。主對話有新的請求就重新計算。
 - **不送的情況**：TTL 不是 1h（5m 快取在 55 分鐘時早已過期；TTL 還沒從 transcript 判斷出來也不送）、上一次請求的輸入少於 30k、已經過期、`/clear` 後換了對話。
-- **結果**：成功後把快取到期時間改成送出的時間，desktop 的 cache 行顯示 `kept 1/3`；成功、失敗與不送的原因都只寫進 debug log（`keep warm …`），不打擾畫面。fork 的 usage 不計入 `hit`。
+- **結果**：成功後把快取到期時間改成送出的時間，desktop 的 cache 行顯示 `kept 1/3`（臨時開啟時沒有上限，顯示 `kept 1`）；成功、失敗與不送的原因都只寫進 debug log（`keep warm …`），不打擾畫面。fork 的 usage 不計入 `hit`。
 - **熱重載**：計時器會被清掉，`session.start` 依 `$.state` 裡的最後請求時間重新排程；已經過了預定時間但還沒過期的，立刻送。
-- **設定**：`keep_warm` 開關、`idle_minutes`（5–59）、`max_keeps`（1–10）。最後一次保持在 context 超過交接門檻時改成產生交接摘要，見下方「交接」。
+- **設定**：`keep_warm` 開關、`idle_minutes`（5–59）、`max_keeps`（1–10，只在常開時適用）。最後一次保持在 context 超過交接門檻時改成產生交接摘要，見下方「交接」。
 
 fork 是主對話最後一次請求加上一則訊息，所以 model、system prompt、工具都相同，讀的就是主對話的快取（型別檔：「the API serves that prefix from its cache」）；換了 model（`/model`）之後的 fork 會整段重寫。fork 讀快取是否也把 1h 的到期時間重新起算，型別檔沒有寫明，這裡依快取的一般行為（每次命中都重新計時）推定；debug log 的 `read` 量若在下一次保持時接近 0，代表沒有續上。
 
@@ -78,7 +78,7 @@ context 大的時候，快取過期後繼續，成本是開新 session 的數倍
 | --- | --- | --- | --- | --- |
 | `keep_warm` | 關 | | 只能關閉 | 閒置時讓 1h 快取保持溫熱 |
 | `idle_minutes` | 55 | 5–59 | 只能調高 | 閒置幾分鐘後送出保持快取 |
-| `max_keeps` | 3 | 1–10 | 只能調低 | 同一段閒置最多保持幾次 |
+| `max_keeps` | 3 | 1–10 | 只能調低 | 同一段閒置最多保持幾次；臨時開啟 keep_warm 時不適用 |
 | `away_handoff` | 關 | | 只能關閉 | 快取過期時提議交接 |
 
 交接門檻由環境變數 `CLAUDE_CTX_GUARD_TOKENS`（預設 150000）設定。分層與 `/session-keeper on`／`off` 見[設定](../settings.zh-TW.md)。

@@ -282,6 +282,33 @@ test('prompts typed during the handoff go into the draft', { options: { keep_war
   expect(w.sent).toEqual([])
 })
 
+test('a 5h window keeps the cache to its end, the last keep writes the summary, and the band shows no max', { options: { away_handoff: true } }, async ($, on) => {
+  const w = world(on)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  await oneTurn($)
+  const run = async (args: string) => (await $.command.run({ command: 'session-keeper', args } as never)).text
+  await run('on keep_warm 5h')
+  await w.clock.advance(3 * 55 * MIN + 1)
+  expect(w.forks).toHaveLength(3)
+  const band = await $.ui.mount({ plugin: 'session-keeper', surface: 'desktop', ...BAND } as never)
+  expect(await band.find({ type: 'Text', text: 'kept 3' })).toBeDefined()
+  await band.unmount()
+  // Keeps at 55, 110, 165, 220 and 275 minutes; the next would be due at 330, past the end at 300.
+  await w.clock.advance(6 * HOUR)
+  expect(w.forks).toEqual([KEEP_PROMPT, KEEP_PROMPT, KEEP_PROMPT, KEEP_PROMPT, handoffPrompt('zh-TW')])
+})
+
+test('on permanently, max_keeps still caps the keeps', { options: { keep_warm: true } }, async ($, on) => {
+  const w = world(on)
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  await oneTurn($)
+  await w.clock.advance(6 * HOUR)
+  expect(w.forks).toEqual([KEEP_PROMPT, KEEP_PROMPT, KEEP_PROMPT])
+  const band = await $.ui.mount({ plugin: 'session-keeper', surface: 'desktop', ...BAND } as never)
+  expect(await band.find({ type: 'Text', text: 'kept 3/3' })).toBeDefined()
+  await band.unmount()
+})
+
 test('/session-keeper handoff hands off with the goal as the prompt; other words show the usage', async ($, on) => {
   const w = world(on)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
