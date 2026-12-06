@@ -207,8 +207,8 @@ function engine(on: On, stored: Record<string, unknown> = {}, where: Where = {},
     value: { exitCode: 0, stdout: e.argv.includes('--short') ? 'abc1234\n' : `${where.branch ?? 'main'}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
   }))
   on('ui.status', () => ({ value: undefined }))
-  // focusRow's event names the open-items plugin; newer test runtimes answer it only under '*'.
-  on('ui.focus', { plugin: '*' }, () => ({}))
+  // focusRow's event names the open-items plugin; naming it here is the form 2.1.296 and 2.1.337 both answer.
+  on('ui.focus', { plugin: 'open-items' }, () => ({}))
   on('ui.open', ($, e) => (opened.push(e.id), openedWith.push(e as never), { value: { isPlaced: true } }) as never)
 
   return store
