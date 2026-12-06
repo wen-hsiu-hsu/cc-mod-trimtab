@@ -19,6 +19,11 @@ const READERS = new Set([
   'ugrep', 'find', 'fd', 'ls', 'tree', 'wc', 'diff', 'stat', 'file', 'xxd', 'od',
 ])
 const GIT_READERS = new Set(['show', 'diff', 'log', 'blame', 'grep', 'ls-files'])
+const GH_READERS = new Set(['issue view', 'pr view', 'pr diff'])
+// Shell words that lead into a command (`do cat x`).
+const KEYWORDS = new Set(['do', 'then', 'else', 'elif', 'if', 'while', 'until', '!', '{', '(', 'time'])
+// Steps that print nothing worth trimming: moving around, short echoes, loop heads and closers.
+const QUIET = new Set(['cd', 'pushd', 'popd', 'echo', 'printf', 'export', 'set', 'true', ':', 'for', 'done', 'fi', 'esac', '}', ')'])
 
 // A comment Claude can add to a command to get its output whole.
 export const OPT_OUT = /#\s*notrim\b/
@@ -26,25 +31,75 @@ export const OPT_OUT = /#\s*notrim\b/
 const SIGNAL =
   /\b(?:error|errors|failed|failure|fail|fatal|panic|exception|traceback|assert(?:ion)?|expected|received|warn(?:ing)?|denied|not found|undefined|cannot|TS\d{4})\b|[✗✘×]|FAIL|ERR!/i
 
+// Trimmed unless every step that prints something is a read (`cd x; for f in *; do cat $f; done`).
 export function shouldTrim(command: string): boolean {
   if (OPT_OUT.test(command)) {
     return false
   }
-  const words = command.replace(/^\s*cd\s+\S+\s*&&\s*/, '').trim().split(/\s+/)
-  const first = (words[0] ?? '').replace(/^.*\//, '')
-  if (READERS.has(first)) {
-    return false
-  }
-  if (first === 'git') {
-    // Skip global options, and the value `-C <dir>` / `-c <key=value>` take.
-    const sub = words
-      .slice(1)
-      .find((word, i, rest) => !word.startsWith('-') && rest[i - 1] !== '-C' && rest[i - 1] !== '-c')
 
-    return !GIT_READERS.has(sub ?? '')
-  }
+  return steps(command).some(step => {
+    const words = step.split(/\s+/)
+    while (words.length > 0 && (KEYWORDS.has(words[0]!) || /^\w+=/.test(words[0]!))) {
+      words.shift()
+    }
+    const first = (words[0] ?? '').replace(/^.*\//, '')
+    if (first === '' || first.startsWith('#') || QUIET.has(first) || READERS.has(first)) {
+      return false
+    }
+    if (first === 'git') {
+      // Skip global options, and the value `-C <dir>` / `-c <key=value>` take.
+      const sub = words
+        .slice(1)
+        .find((word, i, rest) => !word.startsWith('-') && rest[i - 1] !== '-C' && rest[i - 1] !== '-c')
 
-  return true
+      return !GIT_READERS.has(sub ?? '')
+    }
+    if (first === 'gh') {
+      return !GH_READERS.has(words.slice(1, 3).join(' '))
+    }
+
+    return true
+  })
+}
+
+// The first command of each pipeline, split on `;`, `&&`, `||` and newlines outside quotes:
+// what follows a `|` only filters what that command printed.
+function steps(command: string): string[] {
+  const found: string[] = []
+  let current = ''
+  let quote = ''
+  let piped = false
+  const end = () => {
+    if (!piped && current.trim() !== '') {
+      found.push(current.trim())
+    }
+    current = ''
+    piped = false
+  }
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i]!
+    const two = command.slice(i, i + 2)
+    if (quote !== '') {
+      quote = c === quote ? '' : quote
+      current += c
+    } else if (c === "'" || c === '"') {
+      quote = c
+      current += c
+    } else if (two === '&&' || two === '||') {
+      end()
+      i++
+    } else if (c === ';' || c === '\n') {
+      end()
+    } else if (c === '|' && !piped) {
+      end()
+      piped = true
+    } else {
+      current += c
+    }
+  }
+  end()
+
+  return found
 }
 
 function clip(line: string): string {
@@ -75,10 +130,10 @@ export function trim(output: string, savedAt: string, limits: { maxLines: number
 
   const note = pick(lang, {
     en:
-      `[output-trimmer] The output was ${lines.length} lines, ${output.length} characters; ${dropped} lines in the middle are left out. ` +
+      `[output-trimmer] The output was ${lines.length} lines, ${output.length} characters; ${dropped} lines in the middle are left out; lines 1–${LIMITS.head} and ${tailStart + 1}–${lines.length} are kept. ` +
       `Whole output: ${savedAt} (read it with Read or sed -n when needed; add # notrim to the command to get it whole)`,
     'zh-TW':
-      `[output-trimmer] 原輸出 ${lines.length} 行、${output.length} 字元，省略中間 ${dropped} 行。` +
+      `[output-trimmer] 原輸出 ${lines.length} 行、${output.length} 字元，省略中間 ${dropped} 行，保留第 1–${LIMITS.head} 行與第 ${tailStart + 1}–${lines.length} 行。` +
       `完整輸出：${savedAt}（需要時用 Read 或 sed -n 讀；指令加上 # notrim 可取得完整輸出）`,
   })
 

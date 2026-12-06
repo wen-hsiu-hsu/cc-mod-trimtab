@@ -11,8 +11,8 @@ When a Bash command prints too much, the model gets only the head, the tail and 
 ## What it does
 
 - When Bash output exceeds 150 lines or 15k characters (`max_lines`, `max_chars`), the model gets only the beginning, the end and the error lines.
-- The full output is saved to `$TMPDIR/claude-output-trimmer/`, and the trimmed result says where. A toast says how many lines were left out.
-- File-reading commands are left alone.
+- The full output is saved to `$TMPDIR/claude-output-trimmer/`, and the trimmed result says where and which lines it kept. A toast says how many lines were left out.
+- File-reading commands are left alone (`cat`, `sed`, `grep`, git `show`/`diff`/`log`, `gh issue view`, `gh pr view`, `gh pr diff` and others). In a command of several steps (`;`, `&&`, loops), `cd`, variable assignments and `echo` are skipped, and the output is left alone only when every other step reads; filters after a `|` do not count.
 - Add `# notrim` to a command to get the full output.
 
 ## Settings

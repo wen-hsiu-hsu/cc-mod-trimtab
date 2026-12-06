@@ -3,6 +3,15 @@
 Each mod keeps its own version in `mods/<mod>/.claude-plugin/plugin.json`.
 Repository releases are tagged `vX.Y.Z` and list the mod versions they ship.
 
+## [Unreleased]
+
+- `output-trimmer` 0.1.2:
+  - Fixed: reads written as several steps (`cd x; cat a`, `P=x; sed -n 1,9p $P`,
+    `for f in *; do cat $f; done`) were trimmed. Every step is now checked,
+    skipping `cd`, assignments and `echo`.
+  - Changed: `gh issue view`, `gh pr view` and `gh pr diff` count as reads.
+  - Changed: the trimmed result says which lines it kept.
+
 ## [0.11.0] - 2026-11-02
 
 | Mod | Version |
