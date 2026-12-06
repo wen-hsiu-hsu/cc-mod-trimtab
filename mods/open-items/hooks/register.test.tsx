@@ -870,6 +870,17 @@ test('the wording is English by default: the band, the pane and the commands', a
   expect(JSON.stringify((await $.tool.call({ tool: TRACK, action: 'history' } as never)).result)).toMatch(/resolved just now/)
 })
 
+test('history matches an entry holding every word of the query, in any order', async ($, on) => {
+  engine(on)
+  await started($)
+  await $.tool.call({ tool: TRACK, action: 'add', kind: 'decision', text: 'o3 港口 timeout' } as never)
+  await $.tool.call({ tool: TRACK, action: 'resolve', id: 'o1', note: 'hidden information host.test' } as never)
+  const ask = async (query: string) => String((await $.tool.call({ tool: TRACK, action: 'history', query } as never)).result)
+  expect(await ask('o3 港口')).toContain('o3 港口 timeout')
+  expect(await ask('hidden information timeout host.test')).toContain('o3 港口 timeout')
+  expect(await ask('o3 missing')).toContain('Nothing in the log matches')
+})
+
 test('the track history for Claude is English even in zh-TW, while /open-items log follows the setting', async ($, on) => {
   engine(on)
   await started($)

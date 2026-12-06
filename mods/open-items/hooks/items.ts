@@ -203,8 +203,10 @@ const HISTORY_SHOWN = 20
 
 /** The newest log entries matching `query` (all when empty), for the model. */
 export function historyLines(log: readonly LogEntry[], query: string, now: number, lang: Lang = 'en'): string {
-  const q = normalize(query)
-  const hits = log.filter(e => q === '' || normalize(`${e.text} ${e.note}`).includes(q)).slice(-HISTORY_SHOWN).reverse()
+  const words = query.split(/\s+/).map(normalize).filter(Boolean)
+  const q = words.join('')
+  // An entry matches when every word of the query is in its text or note.
+  const hits = log.filter(e => words.every(w => normalize(`${e.text} ${e.note}`).includes(w))).slice(-HISTORY_SHOWN).reverse()
   if (hits.length === 0) {
     return q === ''
       ? pick(lang, { en: 'No resolved decisions or dropped items yet.', 'zh-TW': '還沒有已解決的決定或已放棄的項目。' })

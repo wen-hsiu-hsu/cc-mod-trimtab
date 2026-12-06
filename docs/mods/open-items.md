@@ -23,7 +23,7 @@ Keeps undecided questions, unresolved bugs and deferred items outside the contex
   - `c` copies the whole open list as markdown.
   - With nothing open, the pane says how many items were resolved in the last 7 days.
   - Items you close in the pane are reported to Claude with the next prompt.
-- **Decision log**: items completed with a reasoned decision, or marked won't do, also go to a log of the latest 300 entries. Query it with `/open-items log [keyword]` or the `history` action of `track`.
+- **Decision log**: items completed with a reasoned decision, or marked won't do, also go to a log of the latest 300 entries. Query it with `/open-items log [keyword]` or the `history` action of `track`; with several words, an entry must hold all of them.
 - **Per repo, across sessions**: items are saved per repo (worktrees of the same repo share them). Every change is merged into the file, so concurrent sessions do not overwrite each other.
 - **On load**: the first prompt after loading attaches the list for Claude, and a toast says how many items are on other branches and how many are older than 7 days.
 

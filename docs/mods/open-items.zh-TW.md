@@ -23,7 +23,7 @@
   - `c` 把整份未完成清單複製成 markdown。
   - 沒有未完成的項目時，面板寫出最近 7 天完成了幾項。
   - 在面板關掉的項目會隨下一則 prompt 告知 Claude。
-- **決策紀錄**：決策帶理由完成、或標為不做的項目另存到最近 300 筆的紀錄，`/open-items log [關鍵字]` 或 `track` 的 `history` 可查。
+- **決策紀錄**：決策帶理由完成、或標為不做的項目另存到最近 300 筆的紀錄，`/open-items log [關鍵字]` 或 `track` 的 `history` 可查；輸入多個詞時，要全部出現在同一筆才算符合。
 - **依 repo 跨 session 保存**：同 repo 的 worktree 共用。每次變動就合併寫入，並行的 session 不會互相覆寫。
 - **載入時**：載入後的第一則 prompt 會把清單附給 Claude，toast 註明幾個在其他 branch、幾個超過 7 天。
 
