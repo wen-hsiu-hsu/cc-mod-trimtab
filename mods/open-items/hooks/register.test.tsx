@@ -11,14 +11,11 @@ import {
   findSimilar,
   loadSummary,
   markdownList,
-  parseChoice,
-  parseOptions,
   readLog,
   readStored,
   cells,
   wrapCells,
   trimItems,
-  unchosen,
 } from './items'
 
 const TRACK = 'mcp__open-items__track'
@@ -28,74 +25,12 @@ const ABC = `兩個方案：
 **C.** 補文件
 你想怎麼做？`
 
-describe('parseOptions', () => {
-  test('reads bold, parenthesised and numbered lists', () => {
-    expect(parseOptions(ABC).map(o => o.label)).toEqual(['A', 'B', 'C'])
-    expect(parseOptions('- (a) 一\n- (b) 二').map(o => o.label)).toEqual(['A', 'B'])
-    expect(parseOptions('A. 甲\nB. 乙').map(o => o.text)).toEqual(['甲', '乙'])
-    expect(parseOptions('1. 先做\n2. 再做\n3. 收尾').map(o => o.label)).toEqual(['1', '2', '3'])
-  })
-
-  test('reads labels followed by a colon', () => {
-    expect(parseOptions('   - A：補安裝指令\n   - B：註明載入時機\n   - C：保留換行').map(o => o.text)).toEqual([
-      '補安裝指令',
-      '註明載入時機',
-      '保留換行',
-    ])
-    expect(parseOptions('A: x\nB: y').map(o => o.label)).toEqual(['A', 'B'])
-  })
-
-  test('keeps the latest list and ignores prose', () => {
-    expect(parseOptions('A. x\nB. y\n\n之後：\n1. 一\n2. 二').map(o => o.label)).toEqual(['1', '2'])
-    expect(parseOptions('沒有選項，只是說明。')).toEqual([])
-    expect(parseOptions('A. 只有一個')).toEqual([])
-  })
-
-  test('skips a list the answer does not close on', () => {
-    const steps = '做了這些：\n1. 讀檔\n2. 改寫\n3. 測試\n\n測試全部通過。\n另外更新了 README。\n型別檢查也沒問題。'
-    expect(parseOptions(steps)).toEqual([])
-    expect(parseOptions(`${steps}\n\nA. 現在 commit\nB. 先不要`).map(o => o.label)).toEqual(['A', 'B'])
-  })
-
-  test('takes a list followed by a question, and indented lines as part of the last option', () => {
-    const asked = 'A. 加快取\nB. 重構\n要選哪個？\n選好後我再開始。\n大概要十分鐘。'
-    expect(parseOptions(asked).map(o => o.label)).toEqual(['A', 'B'])
-    const detailed = 'A. 加快取\nB. 重構\n   會動到三個檔案\n   需要補測試\n\n你想怎麼做？'
-    expect(parseOptions(detailed).map(o => o.label)).toEqual(['A', 'B'])
-  })
-})
-
 test('endsWithQuestion looks at the last two lines', () => {
   expect(endsWithQuestion('改好了。\n要 commit 嗎？')).toBe(true)
   expect(endsWithQuestion('要 commit 嗎？\n\n➡️ 開新 session')).toBe(true)
   expect(endsWithQuestion('**要 commit 嗎?**')).toBe(true)
   expect(endsWithQuestion('要 commit 嗎？\n第二行\n第三行')).toBe(false)
   expect(endsWithQuestion('改好了。')).toBe(false)
-})
-
-describe('parseChoice / unchosen', () => {
-  const opts = parseOptions(ABC)
-  const left = (prompt: string): string[] => unchosen(prompt, opts).map(o => o.label)
-
-  test('defers the options that were not picked', () => {
-    expect(left('A＋B')).toEqual(['C'])
-    expect(left('做 A+B。C 先寫成觀察項')).toEqual(['C'])
-    expect(left('選 (b)')).toEqual(['A', 'C'])
-    expect(left('A')).toEqual(['B', 'C'])
-  })
-
-  test('"all" picks everything', () => {
-    expect(parseChoice('全部', opts)?.isAll).toBe(true)
-    expect(left('全部')).toEqual([])
-    expect(left('A B C 都做')).toEqual([])
-  })
-
-  test('does nothing for unrelated, long or unlabelled prompts', () => {
-    expect(left('好，繼續')).toEqual([])
-    expect(left('please do a thing for me')).toEqual([])
-    expect(left('A'.repeat(1) + ' 這個很好，' + '但我想先看看整體的設計與影響範圍，再決定要怎麼走，'.repeat(8))).toEqual([])
-    expect(left('D')).toEqual([])
-  })
 })
 
 test('bandText counts by group', () => {
@@ -484,29 +419,15 @@ test('the resolved list reads the last 7 days of the repo from the store, withou
   await pane.unmount()
 })
 
-test('a partly chosen option list defers the rest on the next prompt', async ($, on) => {
+test('a partly chosen option list defers nothing on its own', async ($, on) => {
   engine(on)
   on('prompt.submit', ($, e) => ({ text: e.text }))
   await started($)
   await $.turn.complete({ answer: ABC, reason: 'answer', durationMs: 1, isAborted: false, turnId: 't1' } as never)
   await $.prompt.submit({ text: '做 A+B。C 先寫成觀察項', origin: { kind: 'composer' } } as never)
 
-  const ui = await $.ui.mount({ plugin: 'open-items', surface: 'terminal', ...BAND } as never)
-  expect(await ui.find({ type: 'Text', text: /1 延後/ })).toBeDefined()
-  await ui.unmount()
-})
-
-test('an answer without options keeps the remembered list', async ($, on) => {
-  engine(on)
-  on('prompt.submit', ($, e) => ({ text: e.text }))
-  await started($)
-  await $.turn.complete({ answer: ABC, reason: 'answer', durationMs: 1, isAborted: false, turnId: 't1' } as never)
-  await $.turn.complete({ answer: '背景工作完成了。', reason: 'answer', durationMs: 1, isAborted: false, turnId: 't2' } as never)
-  await $.prompt.submit({ text: 'A＋B', origin: { kind: 'composer' } } as never)
-
-  const ui = await $.ui.mount({ plugin: 'open-items', surface: 'terminal', ...BAND } as never)
-  expect(await ui.find({ type: 'Text', text: /1 延後/ })).toBeDefined()
-  await ui.unmount()
+  expect((await $.tool.call({ tool: TRACK, action: 'list' } as never)).result).toBe('No open items.')
+  expect(toasts).toEqual([])
 })
 
 test('open items are kept across sessions per repo and added to the compacted context', async ($, on) => {
@@ -644,47 +565,13 @@ const PANE_MOUNT = {
   props: { title: '待處理項目', isFocused: true, bodyColumns: 120, placement: 'inline' },
 } as const
 
-test('an auto-deferral is toasted and can be undone from the band until the next prompt', async ($, on) => {
-  const store = engine(on)
-  on('prompt.submit', ($, e) => ({ text: e.text }))
-  await started($)
-  await $.turn.complete({ answer: ABC, reason: 'answer', durationMs: 1, isAborted: false, turnId: 't1' } as never)
-  await $.prompt.submit({ text: 'A', origin: { kind: 'composer' } } as never)
-  expect(toasts.some(t => t.includes('已延後 B：重構模組、C：補文件'))).toBe(true)
-
-  const ui = await $.ui.mount({ ...BAND, plugin: 'open-items', surface: 'terminal' } as never)
-  expect(await ui.find({ type: 'Text', text: /2 延後/ })).toBeDefined()
-  await ui.press({ key: 'undo' })
-  await ui.unmount()
-  expect((await $.tool.call({ tool: TRACK, action: 'list' } as never)).result).toBe('No open items.')
-  const kept = readStored(store.get('items:/repo'))
-  expect(kept.items).toEqual([])
-  expect(kept.done).toHaveLength(2)
-})
-
-test('the undo is gone after the next prompt', async ($, on) => {
-  engine(on)
-  on('prompt.submit', ($, e) => ({ text: e.text }))
-  on('command.run', () => ({ text: '' }))
-  await started($)
-  await $.turn.complete({ answer: ABC, reason: 'answer', durationMs: 1, isAborted: false, turnId: 't1' } as never)
-  await $.prompt.submit({ text: 'A＋B', origin: { kind: 'composer' } } as never)
-  await $.prompt.submit({ text: '繼續', origin: { kind: 'composer' } } as never)
-  const ran = await $.command.run({ command: 'open-items', args: 'undo' } as never)
-  expect(ran.text).toBe('沒有可以復原的自動延後項目。')
-})
-
-test('an add similar to an open item is not added, by the model or by an auto-deferral', async ($, on) => {
+test('an add similar to an open item is not added', async ($, on) => {
   engine(on)
   on('prompt.submit', ($, e) => ({ text: e.text }))
   await started($)
   await $.tool.call({ tool: TRACK, action: 'add', kind: 'deferred', text: '補文件' } as never)
   const again = await $.tool.call({ tool: TRACK, action: 'add', kind: 'question', text: '補文件。' } as never)
   expect(String(again.result)).toContain('similar to open item o1')
-
-  await $.turn.complete({ answer: ABC, reason: 'answer', durationMs: 1, isAborted: false, turnId: 't1' } as never)
-  await $.prompt.submit({ text: 'A＋B', origin: { kind: 'composer' } } as never)
-  expect(toasts.some(t => t.includes('已延後'))).toBe(false)
   expect(String((await $.tool.call({ tool: TRACK, action: 'list' } as never)).result).split('\n')).toHaveLength(1)
 })
 
@@ -738,7 +625,7 @@ test('items closed in the pane are told to the model with the next prompt, once'
   expect(second.context ?? []).toEqual([])
 })
 
-test('a prompt dropped beneath changes nothing, so the next one defers and tells as before', async ($, on) => {
+test('a prompt dropped beneath changes nothing, so the next one tells as before', async ($, on) => {
   engine(on)
   // A plugin beneath (secret-scrub when its check fails) holds the first prompt back.
   let isBlocked = true
@@ -749,21 +636,13 @@ test('a prompt dropped beneath changes nothing, so the next one defers and tells
   await focusRow($, 'o1')
   await pane.press({ key: 'done' })
   await pane.unmount()
-  await $.turn.complete({ answer: ABC, reason: 'answer', durationMs: 1, isAborted: false, turnId: 't1' } as never)
 
   const dropped = await $.prompt.submit({ text: 'A＋B', origin: { kind: 'composer' } } as never)
   expect(dropped.drop).toBe('blocked')
-  expect(toasts.some(text => text.includes('已延後'))).toBe(false)
-  const band = await $.ui.mount({ plugin: 'open-items', surface: 'terminal', ...BAND } as never)
-  expect(await band.find({ type: 'Text', text: /延後/ })).toBeUndefined()
-  await band.unmount()
 
   isBlocked = false
   const sent = await $.prompt.submit({ text: 'A＋B', origin: { kind: 'composer' } } as never)
   expect((sent.context ?? []).join('\n')).toContain('o1 (resolved): 登入偶爾失敗')
-  const after = await $.ui.mount({ plugin: 'open-items', surface: 'terminal', ...BAND } as never)
-  expect(await after.find({ type: 'Text', text: /1 延後/ })).toBeDefined()
-  await after.unmount()
 })
 
 test('/open-items copy puts the list on the clipboard as markdown', async ($, on) => {

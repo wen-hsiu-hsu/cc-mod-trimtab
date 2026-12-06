@@ -186,7 +186,6 @@ Pane 和 Band 上所有導覽按鈕和焦點列動作都要有 hotkey，並列�
 | `q` | 引用焦點那一列到輸入框 | open-items |
 | `v` | 切換清單（未完成／最近 7 天完成） | open-items |
 | `o` | 打開 pane | open-items band |
-| `u` | 復原 | open-items band |
 | `r` | 重派 | subagent-dispatch band |
 | `d` | 略過這次提醒 | subagent-dispatch band |
 | `h` | 交接到新 session | session-keeper band |

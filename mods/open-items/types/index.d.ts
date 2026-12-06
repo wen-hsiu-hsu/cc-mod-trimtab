@@ -9,7 +9,7 @@ export type OpenItem = {
   uid: string
   kind: ItemKind
   text: string
-  // 'model' = the track tool, 'auto' = parsed from a partly chosen option list.
+  // 'model' = the track tool; 'auto' is only in data stored by older versions that deferred unchosen options on their own.
   source: 'model' | 'auto'
   isDone: boolean
   createdAt: number
@@ -41,8 +41,6 @@ export type LogEntry = {
   branch?: string
 }
 
-export type OptionRef = { label: string; text: string }
-
 // Answers that ended with a question; how many of those turns called no `track`; and how many of
 // those the person then answered at length, the ones that may have left something untracked.
 export type MissStats = { questions: number; untracked: number; missed: number }
@@ -63,7 +61,6 @@ declare module 'claude-code' {
   interface PluginState {
     // loadedFor: the session id whose stored items were last brought in.
     // announce: stored items were brought in and the model has not been told yet.
-    // autoDeferred: uids of the items the latest prompt deferred, undoable until the next prompt.
     // panelResolved: uids resolved or dropped in the pane since the last prompt, told to the model with the next.
     // tracked: the main loop called `track` since its last answer.
     // asked: the last line of the latest answer that ended with a question and no `track` call, until the next prompt.
@@ -73,10 +70,8 @@ declare module 'claude-code' {
     // branch: the branch the session was on when the pane opened ('' when unknown).
     'open-items': {
       items: OpenItem[]
-      options: OptionRef[]
       loadedFor: string
       announce: boolean
-      autoDeferred: string[]
       panelResolved: string[]
       tracked: boolean
       asked: string

@@ -1,4 +1,4 @@
-import type { ItemKind, LogEntry, OpenItem, OptionRef, Stored, Tombstone } from '../types'
+import type { ItemKind, LogEntry, OpenItem, Stored, Tombstone } from '../types'
 import { pick, type Lang, type Text } from './config'
 
 export const MAX_TEXT = 80
@@ -225,95 +225,12 @@ export function historyLines(log: readonly LogEntry[], query: string, now: numbe
     .join('\n')
 }
 
-// ---- Source B: option lists in the assistant's answer ----
-
-const LABEL_LINE: readonly RegExp[] = [
-  // **A** text, **A.** text, **(A)** text, **A：text**
-  /^\s*(?:[-*]\s+)?\*\*\(?([A-Za-z]|\d{1,2})\)?[.)：:]?\*\*[.)：:]?\s*(.*)$/,
-  // (a) text
-  /^\s*(?:[-*]\s+)?\(([A-Za-z]|\d{1,2})\)\s*(.*)$/,
-  // A. text, A) text, 1. text
-  /^\s*(?:[-*]\s+)?([A-Za-z]|\d{1,2})[.)]\s+(.*)$/,
-  // A：text, A: text
-  /^\s*(?:[-*]\s+)?([A-Za-z]|\d{1,2})\s*[：:]\s*(.+)$/,
-]
-
-function parseLabelLine(line: string): OptionRef | undefined {
-  for (const pattern of LABEL_LINE) {
-    const m = pattern.exec(line)
-    if (m?.[1] !== undefined) {
-      const text = clip((m[2] ?? '').replace(/\*\*/g, '').replace(/^[：:\-–—\s]+/, ''), 60)
-
-      return { label: m[1].toUpperCase(), text }
-    }
-  }
-
-  return undefined
-}
-
-function follows(prev: string, label: string): boolean {
-  if (/^\d+$/.test(prev) && /^\d+$/.test(label)) {
-    return Number(label) === Number(prev) + 1
-  }
-
-  return prev.length === 1 && label.length === 1 && label.charCodeAt(0) === prev.charCodeAt(0) + 1
-}
-
-function startsList(label: string): boolean {
-  return label === 'A' || label === '1'
-}
+// ---- Questions in the assistant's answer ----
 
 const QUESTION = /[？?]$/
 
 function isQuestion(line: string): boolean {
   return QUESTION.test(line.trim().replace(/[*_)）」』\s]+$/, ''))
-}
-
-// At most this many lines of prose may follow a list that is not followed by a question.
-const MAX_TRAILING = 2
-
-/**
- * Whether a list whose last option is on line `end` is what the answer closes on: only a short
- * closing follows it, or a question does. Indented lines right after it still belong to it.
- */
-function closesAnswer(lines: readonly string[], end: number): boolean {
-  let rest = lines.slice(end + 1).filter(line => line.trim() !== '')
-  const continued = rest.findIndex(line => !/^\s/.test(line))
-  rest = continued === -1 ? [] : rest.slice(continued)
-
-  return rest.length <= MAX_TRAILING || rest.slice(0, MAX_TRAILING).some(isQuestion)
-}
-
-/**
- * The latest list of 2..8 consecutive labelled options (A B C… or 1 2 3…) in an answer, when the
- * answer ends on it or on a question right after it; a list in the middle of an answer (steps,
- * a summary) is not a choice put to the person.
- */
-export function parseOptions(answer: string): OptionRef[] {
-  const lines = answer.split('\n')
-  const groups: { options: OptionRef[]; end: number }[] = []
-  let current: { options: OptionRef[]; end: number } | undefined
-  lines.forEach((line, index) => {
-    const option = parseLabelLine(line)
-    if (option === undefined) {
-      return
-    }
-    const last = current?.options[current.options.length - 1]
-    if (current !== undefined && last !== undefined && follows(last.label, option.label)) {
-      current.options.push(option)
-      current.end = index
-    } else if (startsList(option.label)) {
-      current = { options: [option], end: index }
-      groups.push(current)
-    } else if (last !== undefined) {
-      // A stray label ends the list being read.
-      current = undefined
-    }
-  })
-  const lists = groups.filter(group => group.options.length >= 2 && group.options.length <= 8)
-  const latest = lists[lists.length - 1]
-
-  return latest !== undefined && closesAnswer(lines, latest.end) ? latest.options : []
 }
 
 /** Whether the answer closes on a question (one of its last two lines, as a ➡️ hint may follow). */
@@ -323,57 +240,6 @@ export function endsWithQuestion(answer: string): boolean {
     .filter(line => line.trim() !== '')
     .slice(-2)
     .some(isQuestion)
-}
-
-// Parsers of the person's words: Chinese and English whatever the language setting is.
-const ALL = /全部|全都|都做|都要|全選|全做|兩個都|all of (them|the above)|\ball\b/i
-const DEFER = /先不|不做|不要|先[^。，,；;\n]{0,4}(寫|記|當|放|列)|之後|晚點|暫緩|暫不|跳過|觀察|延後|以後|later|skip|defer|not now/i
-const REF = /\(([A-Za-z]|\d{1,2})\)|(?<![A-Za-z0-9])([A-Z]|\d{1,2})(?![A-Za-z0-9]|[個次行天分秒%])/g
-
-export type Choice = { chosen: string[]; deferred: string[]; isAll: boolean }
-
-/**
- * Which labels a short user prompt picks. Conservative: undefined unless the prompt is
- * short and clearly names at least one label of the remembered list (or says "all").
- */
-export function parseChoice(prompt: string, options: readonly OptionRef[]): Choice | undefined {
-  const text = prompt.normalize('NFKC').trim()
-  if (options.length < 2 || text === '' || text.length >= 120) {
-    return undefined
-  }
-  if (ALL.test(text)) {
-    return { chosen: options.map(o => o.label), deferred: [], isAll: true }
-  }
-  const known = new Set(options.map(o => o.label))
-  const chosen = new Set<string>()
-  const deferred = new Set<string>()
-  for (const clause of text.split(/[。；;，,.\n]/)) {
-    const labels = [...clause.matchAll(REF)]
-      .map(m => (m[1] ?? m[2] ?? '').toUpperCase())
-      .filter(label => known.has(label))
-    const isDeferral = DEFER.test(clause)
-    for (const label of labels) {
-      ;(isDeferral ? deferred : chosen).add(label)
-    }
-  }
-  for (const label of deferred) {
-    chosen.delete(label)
-  }
-  if (chosen.size === 0) {
-    return undefined
-  }
-
-  return { chosen: [...chosen], deferred: [...deferred], isAll: false }
-}
-
-/** The options a prompt left unchosen, as texts for new deferred items. */
-export function unchosen(prompt: string, options: readonly OptionRef[]): OptionRef[] {
-  const choice = parseChoice(prompt, options)
-  if (choice === undefined) {
-    return []
-  }
-
-  return options.filter(option => !choice.chosen.includes(option.label))
 }
 
 // ---- Lines shown to the person and the model ----

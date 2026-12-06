@@ -36,3 +36,4 @@ A decision gets an ADR when it is hard to reverse, surprising without its contex
 | [0030](0030-install-all-through-a-bundle.md) | Every mod is installed at once through a bundle plugin with dependencies | 2026-10-15 |
 | [0031](0031-drop-progress-resume.md) | A new session no longer gets the progress file attached | 2026-11-02 |
 | [0032](0032-remove-handoff-gate.md) | The new-task gate (`handoff_gate`) is removed from session-keeper | 2026-12-07 |
+| [0033](0033-open-items-no-auto-defer.md) | open-items no longer defers unchosen options on its own | 2026-12-07 |

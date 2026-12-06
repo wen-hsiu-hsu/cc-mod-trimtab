@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderNode, RenderSurface } from 'claude-code'
 
-import type { ItemKind, KeptRow, MissStats, OpenItem, OptionRef, Outcome, PaneGroup, PaneOrder, PaneView, Tombstone } from '../types'
+import type { ItemKind, KeptRow, MissStats, OpenItem, Outcome, PaneGroup, PaneOrder, PaneView } from '../types'
 import { configCommand, LANGUAGE, loadConfig, pick, type ConfigIO, type Lang, type Specs } from './config'
 import { emptyState, hintLine, switcher, TONE } from './ui'
 import {
@@ -30,7 +30,6 @@ import {
   metaText,
   nextId,
   panelNote,
-  parseOptions,
   readLog,
   readStored,
   recentResolved,
@@ -40,15 +39,12 @@ import {
   splitCells,
   toStored,
   trimItems,
-  unchosen,
   wrapCells,
 } from './items'
 
 const items = atom({ plugin: 'open-items', key: 'items' } as const, [])
-const options = atom({ plugin: 'open-items', key: 'options' } as const, [])
 const loadedFor = atom({ plugin: 'open-items', key: 'loadedFor' } as const, '')
 const announce = atom({ plugin: 'open-items', key: 'announce' } as const, false)
-const autoDeferred = atom({ plugin: 'open-items', key: 'autoDeferred' } as const, [])
 const panelResolved = atom({ plugin: 'open-items', key: 'panelResolved' } as const, [])
 const tracked = atom({ plugin: 'open-items', key: 'tracked' } as const, false)
 const asked = atom({ plugin: 'open-items', key: 'asked' } as const, '')
@@ -308,12 +304,11 @@ async function legacyKeys($: EngineInterface, key: string): Promise<string[]> {
 
 // Merges this session's list into the stored one and writes it back, on every change: a session
 // that never ends cleanly loses nothing, and two sessions on one repo keep each other's items.
-// `removed` are tombstones of items taken out of the list without being resolved (an undo).
-async function writeStored($: EngineInterface, local: readonly OpenItem[], removed: Tombstone[] = []): Promise<void> {
+async function writeStored($: EngineInterface, local: readonly OpenItem[]): Promise<void> {
   const key = await storeKey($)
   const now = await $.clock.now()
   const mine = toStored(local, now)
-  const merged = combine(readStored(await $.store.get(key)), { ...mine, done: [...mine.done, ...removed] }, now, MAX_ITEMS)
+  const merged = combine(readStored(await $.store.get(key)), mine, now, MAX_ITEMS)
   if (merged.items.length === 0 && merged.done.length === 0) {
     await $.store.delete(key)
   } else {
@@ -376,52 +371,6 @@ async function ensureLoaded($: EngineInterface, lang: Lang): Promise<void> {
 async function saveStored($: EngineInterface, lang: Lang): Promise<void> {
   await ensureLoaded($, lang)
   await writeStored($, await read($, items))
-}
-
-// Takes back the items the latest prompt deferred on its own: out of the list and out of the store.
-async function undoDeferred($: EngineInterface, lang: Lang): Promise<number> {
-  const uids = new Set(await read($, autoDeferred))
-  if (uids.size === 0) {
-    return 0
-  }
-  const now = await $.clock.now()
-  await update($, autoDeferred, () => [])
-  const list = await update($, items, current => current.filter(item => !uids.has(item.uid)))
-  await writeStored($, list, [...uids].map(uid => ({ uid, doneAt: now })))
-  await showStatus($, lang)
-
-  return uids.size
-}
-
-// The options the prompt left out of the remembered list become deferred items; what the previous
-// prompt deferred can be undone only until this one.
-async function deferUnchosen($: EngineInterface, lang: Lang, text: string, remembered: readonly OptionRef[]): Promise<void> {
-  await update($, autoDeferred, () => [])
-  if (remembered.length === 0) {
-    return
-  }
-  const deferred: { label: string; text: string; uid: string }[] = []
-  for (const option of unchosen(text, remembered)) {
-    if (option.text === '') {
-      continue
-    }
-    const added = await addItem($, lang, 'deferred', option.text, 'auto')
-    if (added.uid !== undefined) {
-      deferred.push({ label: option.label, text: clip(option.text), uid: added.uid })
-    }
-  }
-  if (deferred.length > 0) {
-    await update($, autoDeferred, () => deferred.map(d => d.uid))
-    const what = deferred.map(d => `${d.label}${pick(lang, { en: ': ', 'zh-TW': '：' })}${d.text}`).join(pick(lang, { en: ', ', 'zh-TW': '、' }))
-    $.ui.toast(
-      pick(lang, {
-        en: `open-items: deferred ${what}. Press [Undo] or type /open-items undo to cancel`,
-        'zh-TW': `open-items：已延後 ${what}。按 [復原] 或 /open-items undo 取消`,
-      }),
-      { timeoutMs: 8000 },
-    )
-  }
-  await update($, options, () => [])
 }
 
 async function copyList($: EngineInterface, lang: Lang, surface?: RenderSurface): Promise<string> {
@@ -492,8 +441,8 @@ async function judgeMiss($: EngineInterface, question: string, reply: string | u
 }
 
 const USAGE = {
-  en: 'Usage: /open-items (opens the panel), copy, undo, log [keyword], stats, status',
-  'zh-TW': '用法：/open-items（開啟面板）、copy、undo、log [關鍵字]、stats、status',
+  en: 'Usage: /open-items (opens the panel), copy, log [keyword], stats, status',
+  'zh-TW': '用法：/open-items（開啟面板）、copy、log [關鍵字]、stats、status',
 } as const
 
 // --- configIO: the same block in every mod (scripts/check-copies.sh) ---
@@ -554,7 +503,7 @@ export const register: Register = (on, pluginOptions) => {
       await $.command.register({
         name: COMMAND,
         description: pick(lang, { en: 'List the unresolved questions, pending decisions and deferred items', 'zh-TW': '列出尚未解決的問題、待決定與延後事項' }),
-        argumentHint: pick(lang, { en: '[copy | undo | log [keyword] | stats | status]', 'zh-TW': '[copy | undo | log [關鍵字] | stats | status]' }),
+        argumentHint: pick(lang, { en: '[copy | log [keyword] | stats | status]', 'zh-TW': '[copy | log [關鍵字] | stats | status]' }),
       })
     } catch (error) {
       $.ui.log(`session.start: /${COMMAND} not registered: ${String(error)}`, { to: 'debug' })
@@ -591,16 +540,6 @@ export const register: Register = (on, pluginOptions) => {
     }
     if (sub === 'copy') {
       return { text: await copyList($, lang) }
-    }
-    if (sub === 'undo') {
-      const n = await undoDeferred($, lang)
-
-      return {
-        text:
-          n === 0
-            ? pick(lang, { en: 'No automatic deferrals to undo.', 'zh-TW': '沒有可以復原的自動延後項目。' })
-            : pick(lang, { en: `Undid ${n} automatic deferral(s).`, 'zh-TW': `已復原 ${n} 個自動延後的項目。` }),
-      }
     }
     if (sub === 'log') {
       return { text: await readHistory($, lang, rest.join(' ')) }
@@ -671,28 +610,20 @@ export const register: Register = (on, pluginOptions) => {
     return { deny: 'track needs action add, resolve (with id), list or history.' }
   }).catch(($, e, next) => next(e))
 
-  // Remember the latest option list of the main loop's answer. An answer without one (e.g. to a
-  // background-task notification) keeps it; the next prompt from the person clears it.
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined && e.reason === 'answer') {
-      const found = parseOptions(e.answer)
-      if (found.length > 0) {
-        await update($, options, () => found)
-      }
       await measureMiss($, e.answer)
     }
 
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // A short prompt that picks some of those options defers the rest. The prompt is never altered.
-  // State is only read before `next` and changed once the prompt went in: a plugin beneath may
+  // The prompt is never altered. State is only read before `next` and changed once the prompt went in: a plugin beneath may
   // drop it (secret-scrub when its check fails), and the next prompt must find everything as it was.
   on('prompt.submit', async ($, e, next) => {
     await ensureLoaded($, lang)
     const context: string[] = []
     const isPerson = e.origin.kind === 'composer' || e.origin.kind === 'bridge'
-    const remembered = isPerson ? await read($, options) : []
     const question = await read($, asked)
     // Items the person closed in the pane are told beside the prompt, so the model stops raising them.
     const closed = isPerson ? await read($, panelResolved) : []
@@ -726,9 +657,6 @@ export const register: Register = (on, pluginOptions) => {
         const told = new Set(closed)
         await update($, panelResolved, list => list.filter(uid => !told.has(uid)))
       }
-      if (isPerson) {
-        await deferUnchosen($, lang, e.text, remembered)
-      }
       if (question !== '') {
         await judgeMiss($, question, isPerson ? e.text : undefined)
       }
@@ -760,14 +688,12 @@ export const register: Register = (on, pluginOptions) => {
     }
     const below = await next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
-    const canUndo = (await read($, autoDeferred)).length > 0
 
     return (
       <Box flexDirection="column">
         <Box flexDirection="row">
           <Text color={TONE.attention} wrap="truncate-end">{text}</Text>
           <Button key="open" label={pick(lang, { en: 'Open', 'zh-TW': '開啟' })} hotkey="o" onPress={() => void openPane($, lang)} />
-          {canUndo && <Button key="undo" label={pick(lang, { en: 'Undo deferral', 'zh-TW': '復原延後' })} hotkey="u" onPress={() => void undoDeferred($, lang)} />}
         </Box>
         {below}
       </Box>

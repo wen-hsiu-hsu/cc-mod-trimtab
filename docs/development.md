@@ -85,7 +85,7 @@ mod 不能 import 自己資料夾以外的檔案（見 [ADR 0011](adr/0011-share
 
 - **交給 `next`**：用 matcher（`{ tool: 'Bash' }`、`{ command }`、`{ component, requestId }`）縮小範圍，處理完一律交給 `next`，不要在共用事件上自己回答。
 - **共用的位置用疊的**：輸入框上方的 band（`AbovePrompt`）只有一個，所有 plugin 共用。有東西要畫時先 `const below = await next(e)`，把 `below` 放在自己的內容下方；沒東西時 `return next(e)`。直接回傳自己的樹會讓內層 plugin（包括 image-view 這類外部 plugin）的 band 消失。測試時在 engine 端加一個畫 `band beneath` 的 hook，斷言它仍然看得到（見 `session-keeper`、`subagent-dispatch`、`open-items` 的測試）。`$.ui.status`、toast、各自 id 的 pane 由 engine 依 plugin 分開，不用處理。
-- **band 裡的 Button 不可撞**：`key` 和 `hotkey` 在所有 mod 間不可重複。目前使用中的是 subagent-dispatch 的 `r` `d`、open-items 的 `o` `u`、session-keeper 的 `h` `k`。
+- **band 裡的 Button 不可撞**：`key` 和 `hotkey` 在所有 mod 間不可重複。目前使用中的是 subagent-dispatch 的 `r` `d`、open-items 的 `o`、session-keeper 的 `h` `k`。
 - **送出後才改狀態**：內層可能擋下事件（例如 `prompt.submit` 回傳 `drop`），所以呼叫 `next` 之前只讀狀態，確定事件通過後才改（見 `open-items` 的 `prompt.submit`）。`next` 之後的程式包在 `try` 裡，避免 `.catch` 被觸發。
 
 唯一無法與順序無關的是**誰先看到原文**：排在 `secret-scrub` 外層的 `prompt.submit` hook 一定會先看到還沒遮蔽的 prompt。因此 `secret-scrub` 固定排在 `enabledPlugins` 的第一個，新增或重排 plugin 後要檢查。實際順序用 `claude -p "ok" --debug-file <檔案>` 的 `$ built for …` 那行確認。

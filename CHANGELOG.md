@@ -5,6 +5,15 @@ Repository releases are tagged `vX.Y.Z` and list the mod versions they ship.
 
 ## [Unreleased]
 
+- `open-items` 0.7.0:
+  - Removed: automatic deferral of unchosen options, with its toast, the
+    `[Undo deferral]` button (`u`) and `/open-items undo`. Items already stored
+    from it stay. See ADR 0033.
+  - Fixed: a session in a folder that is not a git repo no longer merges in
+    and deletes the items of every repo below it.
+  - Fixed: `history` and `/open-items log` match several words when an entry
+    holds all of them.
+  - Changed: the prompt rule asks that an item's text stands on its own.
 - `session-keeper` 0.5.0:
   - Removed: `handoff_gate` (the new-task check) and `/session-keeper stats`.
     It asked Haiku about every prompt over the threshold and was never taken
