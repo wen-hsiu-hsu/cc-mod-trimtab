@@ -22,8 +22,8 @@ instead of opening a public issue. Include the mod name, its version (from
 - **`tool-guard` is not a sandbox.** It parses shell commands with regular
   expressions and simple tokenizing, so `eval`, `bash -c "…"`, `xargs rm`,
   `find -delete` and calls inside script files are not detected.
-- Features that call a model (`session-keeper`'s `keep_warm`, `away_handoff`
-  and `handoff_gate`, `project-memory`'s `distill`) go through Claude Code's
+- Features that call a model (`session-keeper`'s `keep_warm` and
+  `away_handoff`, `project-memory`'s `distill`) go through Claude Code's
   own model API with your account; no mod contacts any other service.
   `project-memory` masks the conversation with the `secret-scrub` rules before
   sending it. These features are off by default.

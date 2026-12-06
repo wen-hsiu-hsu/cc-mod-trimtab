@@ -42,6 +42,7 @@ cc-mod-trimtab 還沒做的事：待辦、待實測、暫緩與不做的提案�
 | ---- | ---- |
 | session-learn（session 結束時用 Haiku 提出記憶修改建議） | 由 project-memory 處理 |
 | 讓使用者在自己的終端機確認方塊字元會不會錯位（subagent-dispatch 第一次開 stats pane 時畫 `■` 與 `▆` 加對齊參考線，讓使用者選方塊字元或底色空格） | 2026-10-15 決定不做：`·`、`─`、`●`、`→` 這些 pane 上的字元與 Claude Code 自己的介面一樣是 East Asian Ambiguous 寬度，終端機把 ambiguous 當全形時整個畫面都會錯位，只換熱圖與長條沒有用 |
+| session-keeper 的 `handoff_gate`（新任務判斷） | 2026-12-07 移除（0.5.0）：近 30 天問 Haiku 300 次、判為新任務 4 次，使用者接受交接 0 次（留下 2、忽略 2）。見 ADR 0032 |
 | next-step suggest（預填下一步指令） | 仍要多跑一輪，省不到 token；Claude Code 已有內建的 prompt 建議 |
 | done-notifier（回合太久或等授權時通知） | Claude Code settings 的 `Notification` / `Stop` hook 加一行系統通知指令就能做到，不需要 mod |
 | cloud-meter（用 `$.ui.status` 顯示 ctx、cache、額度，給沒有 status line 的雲端用） | 2026-10-06 實測：debug log 顯示有算出內容並呼叫 `$.ui.status`，但互動畫面上沒有出現；已移除 |

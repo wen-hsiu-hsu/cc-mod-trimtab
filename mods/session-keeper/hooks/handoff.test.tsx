@@ -4,15 +4,10 @@ import type { TestBody } from 'claude-code/testing'
 
 import type { CacheMeter } from '../types'
 import {
-  GATE_SYSTEM,
-  gatePrompt,
   handoffPrompt,
-  gateStats,
   handoffConfig,
   handoffDraft,
   isColdAndLarge,
-  parseVerdict,
-  progressTask,
   renderHandoff,
   thresholdOf,
   withExclude,
@@ -27,17 +22,14 @@ const PROGRESS = (session: string, at: number) => renderHandoff('HANDOFF: 修好
 
 describe('handoff', () => {
   test('reads the options and the threshold', () => {
-    expect(handoffConfig({})).toEqual({ gate: 'off', isAwayOn: false })
-    expect(handoffConfig({ handoff_gate: 'suggest', away_handoff: true })).toMatchObject({ gate: 'suggest', isAwayOn: true })
-    expect(handoffConfig({ handoff_gate: 'block', away_handoff: false }).gate).toBe('block')
-    expect(handoffConfig({ handoff_gate: 'nonsense' }).gate).toBe('off')
+    expect(handoffConfig({})).toEqual({ isAwayOn: false })
+    expect(handoffConfig({ away_handoff: true })).toEqual({ isAwayOn: true })
     expect(thresholdOf(undefined)).toBe(150_000)
     expect(thresholdOf('80000')).toBe(80_000)
     expect(thresholdOf('x')).toBe(150_000)
   })
 
-  test('a new task drafts only the prompts; the others lead with the summary', () => {
-    expect(handoffDraft('new-task', 'S', '寫 README', ['還有這個'], 'zh-TW')).toBe('寫 README\n\n還有這個')
+  test('the drafts lead with the summary', () => {
     const away = handoffDraft('away', 'HANDOFF: x', '繼續', [], 'zh-TW')
     expect(handoffDraft('away', 'HANDOFF: x', '繼續', [])).toMatch(/cache of the previous conversation expired/)
     expect(away).toMatch(/快取已過期/)
@@ -52,38 +44,6 @@ describe('handoff', () => {
     expect(isColdAndLarge(m, 's2', 61 * MIN, 150_000)).toBe(false)
     expect(isColdAndLarge({ ...m, ttl: null }, 's1', 61 * MIN, 150_000)).toBe(false)
     expect(isColdAndLarge(m, 's1', 61 * MIN, 200_000)).toBe(false)
-  })
-
-  test('the gate reads the task, the latest prompts and the files touched', () => {
-    const text = gatePrompt(
-      '幫我寫 changelog',
-      [
-        { role: 'user', text: '修登入的 bug', toolUses: [] },
-        { role: 'assistant', text: '', toolUses: [{ input: { file_path: 'src/login.ts' } }] },
-      ],
-      '修好登入',
-    )
-    expect(text).toMatch(/修好登入/)
-    expect(text).toMatch(/- 修登入的 bug/)
-    expect(text).toMatch(/src\/login\.ts/)
-    expect(text).toMatch(/New message:\n幫我寫 changelog$/)
-    expect(parseVerdict(' New')).toBe('new')
-    expect(parseVerdict('related.')).toBe('related')
-    expect(parseVerdict('不知道')).toBeUndefined()
-  })
-
-  test('counts how often a "new" verdict was not taken', () => {
-    const log = [
-      { at: 0, context: 1, mode: 'suggest' as const, verdict: 'new' as const, choice: 'handoff' as const, prompt: 'a' },
-      { at: 0, context: 1, mode: 'suggest' as const, verdict: 'new' as const, choice: 'ignored' as const, prompt: 'b' },
-      { at: 0, context: 1, mode: 'suggest' as const, verdict: 'related' as const, prompt: 'c' },
-    ]
-    expect(gateStats(log, 0, 30)).toMatch(/3 judged, 2 judged new\n {2}handed off 1, stayed 0, ignored 1; share judged new but not handed off 50%/)
-    expect(gateStats(log, 0, 30, 'zh-TW')).toMatch(/判斷 3 次，判為新任務 2 次\n {2}交接 1、留下 0、忽略 1；判為新任務卻沒交接的比例 50%/)
-  })
-
-  test('reads the task line of a progress file', () => {
-    expect(progressTask(PROGRESS('s1', 0))).toBe('修好登入')
   })
 
   test('lists the progress file in .git/info/exclude once', () => {
@@ -112,7 +72,6 @@ type World = {
   // Set before session.start to have the command registration refused.
   refuse: { value: string | undefined }
   contexts: (readonly string[] | undefined)[]
-  verdict: { value: string }
   // Holds the summary fork back until resolved.
   hold: { value: Promise<void> | undefined }
   // Set to have the summary fork come back without an answer, for this reason.
@@ -122,7 +81,7 @@ type World = {
 // The suite asserts the zh-TW wording, so the user settings file says zh-TW unless a test gives another.
 const ZH = '{"*":{"language":"zh-TW"}}'
 
-function world(on: On, ttl: '1h' | '5m' = '1h', userFile = ZH): World {
+function world(on: On, ttl: '1h' | '5m' = '1h', userFile = ZH, stored: Map<string, unknown> = new Map()): World {
   const w: World = {
     clock: mock.clock(on),
     sid: { value: 's1' },
@@ -137,12 +96,14 @@ function world(on: On, ttl: '1h' | '5m' = '1h', userFile = ZH): World {
     toasts: [],
     refuse: { value: undefined },
     contexts: [],
-    verdict: { value: 'related' },
     hold: { value: undefined },
     forkFails: { value: undefined },
   }
   mock.env(on, {})
-  mock.store(on)
+  on('store.get', ($, e) => ({ value: stored.get(e.key) }))
+  on('store.set', ($, e) => (stored.set(e.key, e.value), { value: undefined }))
+  on('store.delete', ($, e) => (stored.delete(e.key), { value: undefined }))
+  on('store.keys', () => ({ value: [...stored.keys()] }))
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: w.sid.value }))
   on('session.root', () => ({ value: '/repo' }))
@@ -180,9 +141,6 @@ function world(on: On, ttl: '1h' | '5m' = '1h', userFile = ZH): World {
   on('turn.step', async function* ($, e) {
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: LARGE }
   })
-  on('model.complete', () => ({
-    value: { isAnswered: true, text: w.verdict.value, usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } },
-  }))
   on('model.fork', async ($, e) => {
     w.forks.push(e.prompt)
     await w.hold.value
@@ -231,31 +189,7 @@ async function oneTurn($: Parameters<TestBody>[0]): Promise<void> {
 
 const typed = (text: string) => ({ text, wait: false, origin: { kind: 'composer' } }) as never
 
-test('suggests a handoff for an unrelated prompt, and a stay quiets it', { options: { keep_warm: true, away_handoff: true, handoff_gate: 'suggest' } }, async ($, on) => {
-  const w = world(on)
-  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  await oneTurn($)
-  w.verdict.value = 'new'
-  const result = await $.prompt.submit(typed('幫我寫 changelog'))
-  expect(result).toEqual({ text: '幫我寫 changelog' })
-  expect(w.sent).toEqual(['幫我寫 changelog'])
-
-  const band = await $.ui.mount({ plugin: 'session-keeper', surface: 'terminal', ...BAND } as never)
-  expect(await band.find({ type: 'Text', text: /無關的新任務（context 160k）/ })).toBeDefined()
-  expect(await band.find({ type: 'Text', text: 'band beneath' })).toBeDefined()
-  await band.press({ key: 'stay' } as never)
-  expect(await band.find({ type: 'Text', text: /無關的新任務/ })).toBeUndefined()
-  await band.unmount()
-
-  // Quiet until the context grows another 50k.
-  await $.prompt.submit(typed('再一個新任務'))
-  const again = await $.ui.mount({ plugin: 'session-keeper', surface: 'terminal', ...BAND } as never)
-  expect(await again.find({ type: 'Text', text: /無關的新任務/ })).toBeUndefined()
-  await again.unmount()
-  expect(await $.command.run({ command: 'session-keeper', args: 'stats' } as never)).toMatchObject({ text: expect.stringMatching(/留下 1/) })
-})
-
-test('holds a prompt to a cold cache and hands off with the summary as a draft', { options: { keep_warm: true, away_handoff: true, handoff_gate: 'suggest' } }, async ($, on) => {
+test('holds a prompt to a cold cache and hands off with the summary as a draft', { options: { keep_warm: true, away_handoff: true } }, async ($, on) => {
   const w = world(on, '5m')
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await oneTurn($)
@@ -269,7 +203,7 @@ test('holds a prompt to a cold cache and hands off with the summary as a draft',
   await band.press({ key: 'handoff' } as never)
   await band.unmount()
 
-  expect(w.forks).toEqual([handoffPrompt('away', false, 'zh-TW')])
+  expect(w.forks).toEqual([handoffPrompt('zh-TW')])
   expect(w.commands).toEqual(['clear'])
   expect(w.files.get('/repo/.claude/progress.md')).toMatch(/source: session-keeper\nsession: s1[\s\S]*HANDOFF: 修好登入/)
   expect(w.files.get('/repo/.git/info/exclude')).toMatch(/\/\.claude\/progress\.md/)
@@ -277,12 +211,11 @@ test('holds a prompt to a cold cache and hands off with the summary as a draft',
   expect(w.fills[0]).toMatch(/HANDOFF: 修好登入\n\n---\n\n繼續$/)
 
   // The new session gets no progress note beside its prompts.
-  w.verdict.value = 'related'
   await $.prompt.submit(typed('好'))
   expect(w.contexts.at(-1) ?? []).toEqual([])
 })
 
-test('"keep working here" sends the held prompt', { options: { keep_warm: true, away_handoff: true, handoff_gate: 'suggest' } }, async ($, on) => {
+test('"keep working here" sends the held prompt', { options: { keep_warm: true, away_handoff: true } }, async ($, on) => {
   const w = world(on, '5m')
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await oneTurn($)
@@ -295,30 +228,11 @@ test('"keep working here" sends the held prompt', { options: { keep_warm: true, 
   expect(w.commands).toEqual([])
 })
 
-test('a new-task handoff drafts only the prompt', { options: { keep_warm: true, away_handoff: true, handoff_gate: 'suggest' } }, async ($, on) => {
-  const w = world(on)
+test('session.start deletes the keys the removed gate and progress_resume left in the store', async ($, on) => {
+  const stored = new Map<string, unknown>([['gate-log', [1]], ['offered:abc', true], ['keep-me', 1]])
+  world(on, '1h', ZH, stored)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  await oneTurn($)
-  w.verdict.value = 'new'
-  await $.prompt.submit(typed('幫我寫 changelog'))
-  const band = await $.ui.mount({ plugin: 'session-keeper', surface: 'terminal', ...BAND } as never)
-  await band.press({ key: 'handoff' } as never)
-  await band.unmount()
-  expect(w.forks).toEqual([handoffPrompt('new-task', true, 'zh-TW')])
-  expect(w.fills).toEqual(['幫我寫 changelog'])
-  expect(w.files.get('/repo/.claude/progress.md')).toMatch(/HANDOFF: 修好登入/)
-})
-
-test('block mode holds an unrelated prompt', { options: { handoff_gate: 'block' } }, async ($, on) => {
-  const w = world(on)
-  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  await oneTurn($)
-  w.verdict.value = 'new'
-  expect(await $.prompt.submit(typed('幫我寫 changelog'))).toMatchObject({ drop: expect.stringMatching(/新任務/) })
-  expect(w.sent).toEqual([])
-  w.verdict.value = 'related'
-  // Typing on keeps working here, with both prompts.
-  expect(await $.prompt.submit(typed('對，就這樣'))).toEqual({ text: '幫我寫 changelog\n\n對，就這樣' })
+  expect([...stored.keys()]).toEqual(['keep-me'])
 })
 
 test('a recent progress file is not attached to the first prompt of a new session', async ($, on) => {
@@ -331,12 +245,12 @@ test('a recent progress file is not attached to the first prompt of a new sessio
   expect(contexts[0] ?? []).toEqual([])
 })
 
-test('the last keep writes the summary a cold-cache handoff then uses', { options: { keep_warm: true, away_handoff: true, handoff_gate: 'suggest' } }, async ($, on) => {
+test('the last keep writes the summary a cold-cache handoff then uses', { options: { keep_warm: true, away_handoff: true } }, async ($, on) => {
   const w = world(on)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await oneTurn($)
   await w.clock.advance(3 * 55 * MIN)
-  expect(w.forks).toEqual([KEEP_PROMPT, KEEP_PROMPT, handoffPrompt('away', false, 'zh-TW')])
+  expect(w.forks).toEqual([KEEP_PROMPT, KEEP_PROMPT, handoffPrompt('zh-TW')])
   await w.clock.advance(61 * MIN)
   expect(await $.prompt.submit(typed('繼續'))).toMatchObject({ drop: expect.stringMatching(/快取已過期/) })
   const band = await $.ui.mount({ plugin: 'session-keeper', surface: 'terminal', ...BAND } as never)
@@ -346,7 +260,7 @@ test('the last keep writes the summary a cold-cache handoff then uses', { option
   expect(w.fills[0]).toMatch(/HANDOFF: 修好登入/)
 })
 
-test('prompts typed during the handoff go into the draft', { options: { keep_warm: true, away_handoff: true, handoff_gate: 'suggest' } }, async ($, on) => {
+test('prompts typed during the handoff go into the draft', { options: { keep_warm: true, away_handoff: true } }, async ($, on) => {
   const w = world(on, '5m')
   let release: () => void = () => {}
   w.hold.value = new Promise<void>(resolve => {
@@ -380,7 +294,7 @@ test('/session-keeper handoff hands off with the goal as the prompt; other words
   for (let i = 0; i < 50 && w.fills.length === 0; i++) {
     await new Promise<void>(resolve => setTimeout(resolve, 0))
   }
-  expect(w.forks).toEqual([handoffPrompt('manual', false, 'zh-TW')])
+  expect(w.forks).toEqual([handoffPrompt('zh-TW')])
   expect(w.commands).toContain('clear')
   expect(w.fills).toHaveLength(1)
   expect(w.fills[0]).toMatch(/HANDOFF: 修好登入\n\n---\n\n接著修登入$/)
@@ -397,10 +311,9 @@ test('/session-keeper set changes a setting for this session; status shows where
   const w = world(on)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const run = async (args: string) => (await $.command.run({ command: 'session-keeper', args } as never)).text
-  expect(await run('set handoff_gate off')).toMatch(/handoff_gate 現在是 off（來自 session）/)
-  expect(await run('status')).toMatch(/handoff_gate = off {2}\[session\] {2}花費，repo 不能設定/)
-  expect(await run('set handoff_gate loud')).toMatch(/要是 suggest、block、off 之一/)
-  expect(await run('set handoff_gate on --repo')).toMatch(/要是 suggest、block、off 之一/)
+  expect(await run('set away_handoff on')).toMatch(/away_handoff 現在是 true（來自 session）/)
+  expect(await run('status')).toMatch(/away_handoff = true {2}\[session\]/)
+  expect(await run('set handoff_gate off')).not.toMatch(/現在是/)
   expect(await run('set keep_warm on --repo')).toMatch(/沒有寫入：花費類，repo 檔案只能關閉/)
   expect(await run('set keep_warm off --repo')).toMatch(/^已設定.*keep_warm 現在是 false（來自 repo）/)
   expect(JSON.parse(w.files.get('/repo/.claude/cc-mod-trimtab.json') ?? '')).toEqual({ 'session-keeper': { keep_warm: false } })
@@ -415,7 +328,7 @@ test('the features are off by default; /session-keeper on keeps the cache for a 
   await w.clock.advance(55 * MIN)
   expect(w.forks).toEqual([])
 
-  expect(await run('on')).toMatch(/要指定功能：keep_warm、handoff_gate、away_handoff/)
+  expect(await run('on')).toMatch(/要指定功能：keep_warm、away_handoff/)
   expect(await run('on keep_warm 3d')).toMatch(/看不懂「3d」/)
   expect(await run('on keep_warm 90m')).toMatch(/^keep_warm 臨時開啟 1h30m（到 \d\d:\d\d）/)
   expect(await run('status')).toMatch(/keep_warm = true {2}\[session，臨時開啟剩 1h30m\]/)
@@ -440,13 +353,13 @@ test('the features are off by default; /session-keeper on keeps the cache for a 
   await after.unmount()
 })
 
-test('/session-keeper on leaves a feature that is on already; off turns it off for the session', { options: { handoff_gate: 'block' } }, async ($, on) => {
+test('/session-keeper on leaves a feature that is on already; off turns it off for the session', { options: { keep_warm: true } }, async ($, on) => {
   world(on)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const run = async (args: string) => (await $.command.run({ command: 'session-keeper', args } as never)).text
-  expect(await run('on handoff_gate')).toMatch(/handoff_gate 已經常開（block，來自 使用者）/)
-  expect(await run('off handoff_gate')).toMatch(/handoff_gate 在這個 session 關閉（使用者 設定是開啟/)
-  expect(await run('status')).toMatch(/handoff_gate = off {2}\[session\]/)
+  expect(await run('on keep_warm')).toMatch(/keep_warm 已經常開（true，來自 使用者）/)
+  expect(await run('off keep_warm')).toMatch(/keep_warm 在這個 session 關閉（使用者 設定是開啟/)
+  expect(await run('status')).toMatch(/keep_warm = false {2}\[session\]/)
   expect(await run('off away_handoff')).toBe('away_handoff 已關閉')
   expect(await run('on 2h away_handoff')).toMatch(/^away_handoff 臨時開啟 2h/)
   expect(await run('off away_handoff')).toBe('away_handoff 已關閉')
@@ -462,7 +375,7 @@ test('/session-keeper on after an off of a feature that is on in the settings ta
   expect(await run('status')).toMatch(/away_handoff = true {2}\[使用者\]/)
 })
 
-test('the wording is English by default; the handoff prompt names the language the summary is written in', { options: { keep_warm: true, away_handoff: true, handoff_gate: 'suggest' } }, async ($, on) => {
+test('the wording is English by default; the handoff prompt names the language the summary is written in', { options: { keep_warm: true, away_handoff: true } }, async ($, on) => {
   const w = world(on, '5m', '')
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await oneTurn($)
@@ -474,7 +387,7 @@ test('the wording is English by default; the handoff prompt names the language t
   expect(await band.find({ key: 'handoff', text: 'Hand off to a new session' })).toBeDefined()
   await band.press({ key: 'handoff' } as never)
   await band.unmount()
-  expect(w.forks).toEqual([handoffPrompt('away', false, 'en')])
+  expect(w.forks).toEqual([handoffPrompt('en')])
   expect(w.forks[0]).toContain('Write in English.')
   expect(w.forks[0]).not.toContain('Write in Traditional Chinese')
   expect(w.fills[0]).toMatch(/^\(session-keeper\) The cache of the previous conversation expired/)
@@ -493,7 +406,6 @@ test('with zh-TW the handoff prompt asks for Traditional Chinese, and the model-
   expect(w.forks[0]).toContain('Write in Traditional Chinese (zh-TW).')
   expect(w.forks[0]).not.toContain('Write in English.')
   expect(w.forks[0]).not.toMatch(/[\u4e00-\u9fff]/)
-  expect(GATE_SYSTEM).not.toMatch(/[\u4e00-\u9fff]/)
   expect(w.files.get('/repo/.claude/progress.md')).toContain('# 交接（')
 })
 

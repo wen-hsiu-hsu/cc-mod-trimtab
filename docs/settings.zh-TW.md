@@ -40,7 +40,7 @@ mod 顯示的文字預設是英文（`en`），可以改成繁體中文（`zh-TW
 
 ## 用模型的功能
 
-用模型的功能（`session-keeper` 的 `keep_warm`、`away_handoff`、`handoff_gate`，`project-memory` 的 `distill`）**預設關**，費用見 [session-keeper](mods/session-keeper.zh-TW.md#費用) 與 [project-memory](mods/project-memory.zh-TW.md#費用) 的「費用」：
+用模型的功能（`session-keeper` 的 `keep_warm`、`away_handoff`，`project-memory` 的 `distill`）**預設關**，費用見 [session-keeper](mods/session-keeper.zh-TW.md#費用) 與 [project-memory](mods/project-memory.zh-TW.md#費用) 的「費用」：
 
 - **臨時開啟**：`/<mod> on`，到期或 session 結束（含 `/clear`）自動關，不寫入檔案；開啟期間輸入框上方顯示一行灰字，例如 `session-keeper on · keep_warm 1h42m`。一個 mod 有不只一個這類功能時要指定功能（`/session-keeper on keep_warm 2h`）；已經用設定常開的不會改變。
 - **常開**：`/config`、`.claude/cc-mod-trimtab.local.json` 或使用者層的檔案；commit 進 repo 的 `.claude/cc-mod-trimtab.json` 不能開啟。
@@ -56,7 +56,7 @@ repo 檔案能做什麼依設定的性質而定，違反的值不採用，`/<mod
 | 保護 | `tool-guard` 的 `commit_format` | 只能開啟 |
 | 保護 | `secret-scrub` 的 `allow`、`bypass_marker`；`tool-guard` 的 `rm_skip_paths` | 不能設定（會放寬保護） |
 | 保護 | `secret-scrub` 的 `custom_rules` | 不能設定：JavaScript 的正規表示式沒有逾時，一條會無止盡回溯的規則會讓每個 prompt 卡住 |
-| 花費 | `session-keeper` 的 `keep_warm`、`away_handoff`、`max_keeps`、`idle_minutes`、`handoff_gate`；`project-memory` 的 `distill`、`distill_every`、`min_context_k`、`idle_minutes` | 只能關閉或調省；`handoff_gate` 與 `project-memory` 的 `idle_minutes` 不能設定 |
+| 花費 | `session-keeper` 的 `keep_warm`、`away_handoff`、`max_keeps`、`idle_minutes`；`project-memory` 的 `distill`、`distill_every`、`min_context_k`、`idle_minutes` | 只能關閉或調省；`project-memory` 的 `idle_minutes` 不能設定 |
 | 一般 | 其他（例如 `output-trimmer` 的門檻、`tool-guard` 的 `commit_pattern`、`strip_attribution`） | 可自由設定；`language` 與 `subagent-dispatch` 的 `ledger` 除外，不能設定 |
 
 改了檔案後，`/<mod> status` 會重新讀取；其他時候在 session 開始時讀一次。

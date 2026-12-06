@@ -6,14 +6,13 @@
 
 | 用模型 | CLI | Desktop | 雲端 |
 | --- | --- | --- | --- |
-| 保持快取與交接時 fork 主對話模型；判斷新任務時用 Haiku。預設關 | cache 狀態列以外都有（那行只在 desktop） | 是 | 否 |
+| 保持快取與交接時 fork 主對話模型。預設關 | cache 狀態列以外都有（那行只在 desktop） | 是 | 否 |
 
 ## 指令
 
 | 指令 | 做什麼 |
 | --- | --- |
 | `/session-keeper handoff [目標]` | 立刻交接到新 session |
-| `/session-keeper stats [天數]` | 判為新任務卻沒交接的比例 |
 | `/session-keeper on <功能> [時長]`、`off [功能]` | 臨時開啟用模型的功能，或在這個 session 關閉（見[設定](../settings.zh-TW.md#用模型的功能)） |
 | `/session-keeper status`、`set`、`unset` | 查看與修改設定 |
 
@@ -25,14 +24,13 @@
 | --- | --- | --- | --- | --- |
 | `keep_warm` 保持快取 | 主對話模型（fork） | 1h 快取、context 超過 30k，閒置 `idle_minutes`（55）分鐘後；每段閒置最多 `max_keeps`（3）次 | 讀一次整段快取（≈ context 大小）＋約 1 個輸出 token | 主對話上一次請求的原樣前綴（整段對話） |
 | `away_handoff` 快取過期提議交接 | 主對話模型（fork） | 1h 快取時保持快取的最後一次改寫交接摘要；你選交接時若沒有預先寫好的摘要再寫一次 | 讀一次整段快取＋摘要約 1–2k 輸出 token；快取已過期時是整段重寫 | 同上 |
-| `handoff_gate` 新任務判斷 | Haiku | context 超過 `CLAUDE_CTX_GUARD_TOKENS`（150k）後的每則 prompt（留下後再多 50k 才再判斷） | 約 1–3k 輸入、最多 8 個輸出 token | 新 prompt、最近 5 則 prompt、進度檔的任務與最近碰過的檔案 |
 
 `/session-keeper handoff` 是你自己下的指令，不受開關限制，費用和交接摘要相同。
 
-- **怎麼估**：fork 的費用 ≈ context token 數 × 快取讀取價（輸入價的 0.1 倍）＋輸出；快取已過期時改成 × 快取寫入價（1h 是輸入價的 2 倍）。例如 150k context 保持一次 ≈ 15k 輸入 token 的價錢。Haiku 的判斷以 token 數算，金額很小。
+- **怎麼估**：fork 的費用 ≈ context token 數 × 快取讀取價（輸入價的 0.1 倍）＋輸出；快取已過期時改成 × 快取寫入價（1h 是輸入價的 2 倍）。例如 150k context 保持一次 ≈ 15k 輸入 token 的價錢。
 - **送去哪**：都經由 Claude Code 的 `$.model` 送到主對話使用的同一個 API 供應商，不送到其他地方。
 - **訂閱制**：Pro／Max 不依 token 計費，但會算進用量額度。上面的換算都是依 API 價格估算。
-- **開啟**：`/session-keeper on <keep_warm|away_handoff|handoff_gate> [時長]`，或用 `/config` 常開（`handoff_gate` 選 `suggest` 或 `block`）。
+- **開啟**：`/session-keeper on <keep_warm|away_handoff> [時長]`，或用 `/config` 常開。
 
 ## cache 狀態
 
@@ -65,17 +63,14 @@ fork 是主對話最後一次請求加上一則訊息，所以 model、system pr
 
 ## 交接
 
-context 大的時候，接無關的新任務、或快取過期後繼續，成本是開新 session 的數倍。交接只建議、不自動清空：在輸入框上方提議，由你選。
+context 大的時候，快取過期後繼續，成本是開新 session 的數倍。交接只建議、不自動清空：在輸入框上方提議，由你選。
 
-- **兩種提議**：門檻都是 `CLAUDE_CTX_GUARD_TOKENS`（預設 150000，和 status line 的 ctx 變黃相同），context 用主對話最後一次請求的輸入量。
-  - **新任務**（`handoff_gate`）：Haiku 讀新 prompt、最近 5 則 prompt、進度檔的任務與最近碰過的檔案，判斷是不是無關的新任務，不確定時判為相關。`suggest`：prompt 照常送出，判斷在背景跑，判為新任務時才顯示提議；`block`：先不送出，等判斷（最多 8 秒），判為新任務時攔下讓你選；`off`：不判斷。按下「留在這裡」或不理它直接送下一則之後，context 再多 50k 才會再提議。
-  - **快取過期**（`away_handoff`）：快取 TTL 已過、context 超過門檻時，攔下 prompt，提議交接或「仍在這裡做」（照原樣送出）；直接再打一則也算留下，兩則一起送出。附件帶不過去，有附件的 prompt 不攔。
+- **何時提議**：門檻是 `CLAUDE_CTX_GUARD_TOKENS`（預設 150000，和 status line 的 ctx 變黃相同），context 用主對話最後一次請求的輸入量。
+  - `away_handoff`：快取 TTL 已過、context 超過門檻時，攔下 prompt，提議交接或「仍在這裡做」（照原樣送出）；直接再打一則也算留下，兩則一起送出。附件帶不過去，有附件的 prompt 不攔。
 - **交接做什麼**：fork 主對話寫交接摘要（目標、已驗證、未驗證、失敗過的做法、沒收尾的東西、決定與限制、相關檔案與確認指令、一個下一步、待回答的問題，以及不拘格式的「其他」；已在 spec、commit 等處的內容只寫路徑，不寫密鑰）→ 寫進 `.claude/progress.md`（加進 `.git/info/exclude`）→ `/clear` → 放進新 session 的輸入框當草稿，你看過、可修改後才送出。
-  - 新任務：草稿只有那則新 prompt，舊工作的摘要只留在進度檔，之後回來接續用；新 session 不會自動帶入。`suggest` 模式下新 prompt 已經送出，按交接會先中斷它的回答，摘要也不寫它。
   - 快取過期、`/session-keeper handoff [目標]`：草稿是摘要加上你的 prompt。
   - 交接期間打的訊息先攔下（同樣內容只記一次），一起放進草稿。摘要沒產生（3 分鐘逾時或失敗）就留在原 session，被攔下的 prompt 放回輸入框。
 - **預先產生摘要**：快取過期後才 fork，等於先付一次整份重寫。所以 1h TTL 時，保持快取的最後一次改成產生交接摘要（同樣讀熱快取，只多了輸出）；回來時快取已過期、主對話這段期間沒有新請求，就直接用它，不再 fork。
-- **記錄**：每次判斷與你的選擇（交接、留下、忽略）存在 `$.store`（最近 300 筆），`/session-keeper stats [天數]` 顯示判為新任務卻沒交接的比例，用來決定要不要改成 `block`。
 
 ## 設定
 
@@ -84,7 +79,6 @@ context 大的時候，接無關的新任務、或快取過期後繼續，成本
 | `keep_warm` | 關 | | 只能關閉 | 閒置時讓 1h 快取保持溫熱 |
 | `idle_minutes` | 55 | 5–59 | 只能調高 | 閒置幾分鐘後送出保持快取 |
 | `max_keeps` | 3 | 1–10 | 只能調低 | 同一段閒置最多保持幾次 |
-| `handoff_gate` | `off` | `suggest`／`block`／`off` | 不能設定 | 判斷 prompt 是不是無關的新任務 |
 | `away_handoff` | 關 | | 只能關閉 | 快取過期時提議交接 |
 
 交接門檻由環境變數 `CLAUDE_CTX_GUARD_TOKENS`（預設 150000）設定。分層與 `/session-keeper on`／`off` 見[設定](../settings.zh-TW.md)。
@@ -92,4 +86,3 @@ context 大的時候，接無關的新任務、或快取過期後繼續，成本
 ## 已知限制
 
 - 交接靠 `/clear` 後把草稿放進輸入框；放不進去（例如有對話框擋著）時 toast 提示，摘要仍在 `.claude/progress.md`。
-- `suggest` 模式的提議出現時，新 prompt 已經付了一輪大 context 的錢。

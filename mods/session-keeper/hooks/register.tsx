@@ -4,27 +4,8 @@ import type { EngineInterface, ModelForkResult, PluginOptions, Register, Timer }
 import type { HandoffKind, Offer } from '../types'
 import { configCommand, firstUse, LANGUAGE, loadConfig, nextExpiry, onLine, pick, resolve, type ConfigIO, type Lang, type Resolved, type Specs } from './config'
 import { TONE } from './ui'
-import {
-  GATE_LOG_KEEP,
-  GATE_SYSTEM,
-  PROGRESS_FILE,
-  QUIET_TOKENS,
-  gateEntry,
-  gateFloor,
-  gatePrompt,
-  gateStats,
-  handoffConfig,
-  handoffDraft,
-  handoffPrompt,
-  isColdAndLarge,
-  parseProgress,
-  parseVerdict,
-  progressTask,
-  renderHandoff,
-  thresholdOf,
-  withExclude,
-} from './handoff'
-import type { GateChoice, GateEntry, HandoffConfig } from './handoff'
+import { PROGRESS_FILE, handoffConfig, handoffDraft, handoffPrompt, isColdAndLarge, renderHandoff, thresholdOf, withExclude } from './handoff'
+import type { HandoffConfig } from './handoff'
 import { KEEP_PROMPT, keepConfig, keepDueAt, skipReason } from './keep'
 import type { KeepConfig } from './keep'
 import { EMPTY, fmtTokens, record, segments, toolsKey, ttlFromTranscript } from './meter'
@@ -34,7 +15,6 @@ const now = atom({ plugin: 'session-keeper', key: 'now' } as const, 0)
 const offer = atom({ plugin: 'session-keeper', key: 'offer' } as const, null)
 const handing = atom({ plugin: 'session-keeper', key: 'handing' } as const, null)
 const away = atom({ plugin: 'session-keeper', key: 'away' } as const, null)
-const quiet = atom({ plugin: 'session-keeper', key: 'quiet' } as const, { sessionId: '', tokens: 0 })
 const onUntil = atom({ plugin: 'session-keeper', key: 'onUntil' } as const, {})
 
 // A handoff summary over a large context takes a while; past this the handoff gives up.
@@ -46,19 +26,15 @@ const COMMAND = 'session-keeper'
 function usage(lang: Lang): string {
   return [
     pick(lang, {
-      en: `Usage: /${COMMAND} handoff [goal], /${COMMAND} stats [days], /${COMMAND} status, /${COMMAND} set <key> <value>`,
-      'zh-TW': `用法：/${COMMAND} handoff [目標]、/${COMMAND} stats [天數]、/${COMMAND} status、/${COMMAND} set <key> <value>`,
+      en: `Usage: /${COMMAND} handoff [goal], /${COMMAND} status, /${COMMAND} set <key> <value>`,
+      'zh-TW': `用法：/${COMMAND} handoff [目標]、/${COMMAND} status、/${COMMAND} set <key> <value>`,
     }),
     pick(lang, {
-      en: `Features that use the model: /${COMMAND} on <keep_warm|away_handoff|handoff_gate> [duration, default 2h], /${COMMAND} off <feature>`,
-      'zh-TW': `用模型的功能：/${COMMAND} on <keep_warm|away_handoff|handoff_gate> [時長，預設 2h]、/${COMMAND} off <功能>`,
+      en: `Features that use the model: /${COMMAND} on <keep_warm|away_handoff> [duration, default 2h], /${COMMAND} off <feature>`,
+      'zh-TW': `用模型的功能：/${COMMAND} on <keep_warm|away_handoff> [時長，預設 2h]、/${COMMAND} off <功能>`,
     }),
   ].join('\n')
 }
-
-const GATE_MODEL = 'haiku'
-const GATE_TIMEOUT_MS = 8_000
-const GATE_LOG_KEY = 'gate-log'
 
 // Redraws the countdown while idle.
 const TICK_MS = 15_000
@@ -112,10 +88,6 @@ const NOTICE: Readonly<Record<string, { en: string; 'zh-TW': string }>> = {
     en: 'the handoff offer on an expired cache is now active (the summary is written by a fork of the main conversation model)',
     'zh-TW': '快取過期提議交接開始作用（交接摘要由主對話模型 fork 寫）',
   },
-  handoff_gate: {
-    en: 'the new-task check now sends the prompt and the recent conversation to Haiku',
-    'zh-TW': '新任務判斷開始把 prompt 與最近的對話送給 Haiku',
-  },
 }
 
 // A notice that fails must not stop the feature's own work.
@@ -159,7 +131,7 @@ async function keepWarm($: EngineInterface, keeper: Keeper): Promise<void> {
     const threshold = thresholdOf(await $.env.get('CLAUDE_CTX_GUARD_TOKENS'))
     const isSummary = isLast && keeper.handoff.isAwayOn && before.lastInput >= threshold
     await notice($, keeper.lang, isSummary ? 'away_handoff' : 'keep_warm')
-    const result = await $.model.fork({ prompt: isSummary ? handoffPrompt('away', false, keeper.lang) : KEEP_PROMPT })
+    const result = await $.model.fork({ prompt: isSummary ? handoffPrompt(keeper.lang) : KEEP_PROMPT })
     const at = await $.clock.now()
     const keeps = before.keeps + 1
     // A request of the main thread in the meantime renewed the cache itself and reset the count.
@@ -235,68 +207,6 @@ async function forkWithin($: EngineInterface, prompt: string, ms: number): Promi
   })
 }
 
-async function logGate($: EngineInterface, entry: GateEntry): Promise<void> {
-  const log = ((await $.store.get(GATE_LOG_KEY)) as GateEntry[] | undefined) ?? []
-  await $.store.set(GATE_LOG_KEY, [...log, entry].slice(-GATE_LOG_KEEP))
-}
-
-// Writes the person's choice on the latest offered verdict of this prompt.
-async function chooseGate($: EngineInterface, at: number, choice: GateChoice): Promise<void> {
-  const log = ((await $.store.get(GATE_LOG_KEY)) as GateEntry[] | undefined) ?? []
-  const i = log.findLastIndex(entry => entry.at === at && entry.verdict === 'new')
-  if (i < 0) {
-    return
-  }
-  await $.store.set(GATE_LOG_KEY, log.map((entry, j) => (j === i ? { ...entry, choice } : entry)))
-}
-
-// No new-task offer until the context grows past this one by QUIET_TOKENS.
-async function quietDown($: EngineInterface, context: number): Promise<void> {
-  const sessionId = await $.session.id()
-  await update($, quiet, () => ({ sessionId, tokens: context + QUIET_TOKENS }))
-}
-
-// Asks the small model whether the prompt starts unrelated work; undefined when it cannot tell.
-async function judge($: EngineInterface, lang: Lang, text: string): Promise<'new' | 'related' | undefined> {
-  await notice($, lang, 'handoff_gate')
-  const root = await workspace($)
-  const parsed = parseProgress(await readText($, `${root}/${PROGRESS_FILE}`))
-  const messages = (await $.session.messages()).slice(-40)
-  const result = await $.model.complete({
-    model: GATE_MODEL,
-    effort: 'low',
-    maxTokens: 8,
-    timeoutMs: GATE_TIMEOUT_MS,
-    system: GATE_SYSTEM,
-    prompt: gatePrompt(text, messages, parsed === undefined ? undefined : progressTask(parsed.body)),
-  })
-  if (!result.isAnswered) {
-    $.ui.log(`new-task gate: no verdict (${result.reason})`, { to: 'debug' })
-
-    return undefined
-  }
-
-  return parseVerdict(result.text)
-}
-
-// Suggest mode: the prompt went in already; a "new" verdict puts the offer above the prompt.
-async function suggest($: EngineInterface, lang: Lang, text: string, context: number, config: HandoffConfig): Promise<void> {
-  try {
-    const verdict = await judge($, lang, text)
-    if (verdict === undefined) {
-      return
-    }
-    const at = await $.clock.now()
-    await logGate($, gateEntry(at, context, config.gate, verdict, text))
-    $.ui.log(`new-task gate: ${verdict} at ${fmtTokens(context)}`, { to: 'debug' })
-    if (verdict === 'new' && (await read($, handing)) === null) {
-      await update($, offer, () => ({ kind: 'new-task', prompt: text, isHeld: false, context, at }))
-    }
-  } catch (error) {
-    $.ui.log(`new-task gate: ${String(error)}`, { to: 'debug' })
-  }
-}
-
 async function writeProgress($: EngineInterface, lang: Lang, summary: string, sessionId: string): Promise<void> {
   const root = await workspace($)
   const at = await $.clock.now()
@@ -342,7 +252,7 @@ async function handOff(
     const saved = await read($, away)
     let summary = kind === 'away' && saved?.sessionId === sessionId && saved.lastAt === m.lastAt ? saved.text : undefined
     if (summary === undefined) {
-      const result = await forkWithin($, handoffPrompt(kind, !isHeld, lang), HANDOFF_TIMEOUT_MS)
+      const result = await forkWithin($, handoffPrompt(lang), HANDOFF_TIMEOUT_MS)
       if (result === undefined || !result.isAnswered) {
         const reason = result === undefined ? 'timeout' : result.reason
         $.ui.log(`handoff: no summary (${reason})`, { to: 'debug' })
@@ -395,10 +305,6 @@ async function restoreBox($: EngineInterface, prompt: string, held: readonly str
 // "Keep working here": a held prompt is sent now, as the person's own.
 async function stay($: EngineInterface, current: Offer): Promise<void> {
   await update($, offer, () => null)
-  if (current.kind === 'new-task') {
-    await chooseGate($, current.at, 'stay')
-    await quietDown($, current.context)
-  }
   if (current.isHeld) {
     await $.prompt.submit({ text: current.prompt, asUser: true })
   }
@@ -433,18 +339,6 @@ export const SPECS: Specs = {
     min: 1,
     max: 10,
     description: { en: 'Most keep-warms in one idle stretch', 'zh-TW': '同一段閒置最多保持幾次' },
-  },
-  handoff_gate: {
-    category: 'cost',
-    type: 'string',
-    default: 'off',
-    repo: 'never',
-    choices: ['suggest', 'block', 'off'],
-    toggle: { on: 'suggest', off: 'off' },
-    description: {
-      en: 'When context passes the threshold, Haiku judges whether a prompt is a new task: suggest only offers, block holds the prompt first, off does not judge',
-      'zh-TW': 'context 超過門檻時用 Haiku 判斷新任務：suggest 只提議、block 先攔下、off 不判斷',
-    },
   },
   away_handoff: {
     category: 'cost',
@@ -495,7 +389,7 @@ export const register: Register = (on, options) => {
   apply(resolve(SPECS, { options, user: {}, repo: {}, local: {}, session: {} }))
   keeper.apply = apply
   keeper.options = options
-  // The main thread's running turn, which a handoff from a suggest-mode offer stops.
+  // The main thread's running turn, which a handoff from an offer whose prompt was already sent stops.
   const turn: { id: string | undefined } = { id: undefined }
 
   on('session.start', async ($, e, next) => {
@@ -511,12 +405,12 @@ export const register: Register = (on, options) => {
       await $.command.register({
         name: COMMAND,
         description: pick(lang, {
-          en: 'Hand off to a new session (the summary goes into the progress file, then /clear and the prompt box), or see the new-task check statistics',
-          'zh-TW': '交接到新 session（摘要寫進進度檔，/clear 後放進輸入框），或看新任務判斷的統計',
+          en: 'Hand off to a new session (the summary goes into the progress file, then /clear and the prompt box)',
+          'zh-TW': '交接到新 session（摘要寫進進度檔，/clear 後放進輸入框）',
         }),
         argumentHint: pick(lang, {
-          en: 'handoff [goal] | stats [days] | on|off <feature> [duration] | status | set <key> <value> | unset <key>',
-          'zh-TW': 'handoff [目標] | stats [天數] | on|off <功能> [時長] | status | set <key> <value> | unset <key>',
+          en: 'handoff [goal] | on|off <feature> [duration] | status | set <key> <value> | unset <key>',
+          'zh-TW': 'handoff [目標] | on|off <功能> [時長] | status | set <key> <value> | unset <key>',
         }),
       })
     } catch (error) {
@@ -528,6 +422,16 @@ export const register: Register = (on, options) => {
       await arm($, keeper)
     } catch (error) {
       $.ui.log(`session.start: ${String(error)}`, { to: 'debug' })
+    }
+    // One-time cleanup of keys the removed gate and progress_resume left in the store.
+    try {
+      for (const key of await $.store.keys()) {
+        if (key === 'gate-log' || key.startsWith('offered:')) {
+          await $.store.delete(key)
+        }
+      }
+    } catch (error) {
+      $.ui.log(`session.start: store cleanup: ${String(error)}`, { to: 'debug' })
     }
 
     return next(e)
@@ -595,12 +499,6 @@ export const register: Register = (on, options) => {
     const args = e.args.trim()
     const sub = args.split(/\s+/)[0] ?? ''
     const rest = args.slice(sub.length).trim()
-    if (sub === 'stats') {
-      const days = Math.max(1, Math.round(Number(rest) || 30))
-      const log = ((await $.store.get(GATE_LOG_KEY)) as GateEntry[] | undefined) ?? []
-
-      return { text: gateStats(log, await $.clock.now(), days, keeper.lang) }
-    }
     if (sub !== 'handoff') {
       const text = await configCommand(configIO($), COMMAND, SPECS, options, args, resolved => void settle($, keeper, resolved).catch(error => $.ui.log(`settle: ${String(error)}`, { to: 'debug' })))
 
@@ -656,15 +554,13 @@ export const register: Register = (on, options) => {
 
     let pending: Offer | null = null
     let submitted = e
-    let context = 0
-    let isGated = false
     try {
       pending = await read($, offer)
       const sessionId = await $.session.id()
       const m = await read($, meter)
       const at = await $.clock.now()
       const limit = await threshold($)
-      context = m.sessionId === sessionId ? m.lastInput : 0
+      const context = m.sessionId === sessionId ? m.lastInput : 0
       // A held offer answered by typing on: the person keeps working here, with both prompts.
       if (pending?.isHeld) {
         submitted = { ...e, text: `${pending.prompt}\n\n${e.text}` }
@@ -678,23 +574,6 @@ export const register: Register = (on, options) => {
             'zh-TW': `快取已過期，繼續要重寫 ${fmtTokens(m.nextTokens)}；在輸入框上方選擇交接或留下`,
           }),
         }
-      } else if (keeper.handoff.gate === 'block' && !hasAttachments && context >= gateFloor(limit, await read($, quiet), sessionId)) {
-        const verdict = await judge($, keeper.lang, e.text)
-        if (verdict !== undefined) {
-          await logGate($, gateEntry(at, context, keeper.handoff.gate, verdict, e.text))
-        }
-        if (verdict === 'new') {
-          await update($, offer, () => ({ kind: 'new-task', prompt: e.text, isHeld: true, context, at }))
-
-          return {
-            drop: pick(keeper.lang, {
-              en: 'This looks like an unrelated new task. Choose to hand off or stay above the prompt box.',
-              'zh-TW': '這則看起來是無關的新任務；在輸入框上方選擇交接或留下',
-            }),
-          }
-        }
-      } else if (keeper.handoff.gate === 'suggest' && context >= gateFloor(limit, await read($, quiet), sessionId)) {
-        isGated = true
       }
     } catch (error) {
       $.ui.log(`prompt.submit: ${String(error)}`, { to: 'debug' })
@@ -707,13 +586,6 @@ export const register: Register = (on, options) => {
     try {
       if (pending !== null) {
         await update($, offer, () => null)
-        if (pending.kind === 'new-task') {
-          await chooseGate($, pending.at, pending.isHeld ? 'stay' : 'ignored')
-          await quietDown($, pending.context)
-        }
-      }
-      if (isGated && pending === null) {
-        void suggest($, keeper.lang, e.text, context, keeper.handoff)
       }
     } catch (error) {
       $.ui.log(`prompt.submit: ${String(error)}`, { to: 'debug' })
@@ -769,18 +641,10 @@ export const register: Register = (on, options) => {
       part.tone === 'dim' ? <Text dimColor>{part.text}</Text> : <Text color={TONE_COLOR[part.tone]}>{part.text}</Text>,
     ])
     const lang = keeper.lang
-    const question =
-      pending === null
-        ? ''
-        : pending.kind === 'away'
-          ? pick(lang, {
-              en: `The cache has expired; doing this here rewrites ${fmtTokens(current.nextTokens)}`,
-              'zh-TW': `快取已過期，這則若在這裡做要重寫 ${fmtTokens(current.nextTokens)}`,
-            })
-          : pick(lang, {
-              en: `This looks like an unrelated new task (context ${fmtTokens(pending.context)})`,
-              'zh-TW': `這則看起來是無關的新任務（context ${fmtTokens(pending.context)}）`,
-            })
+    const question = pick(lang, {
+      en: `The cache has expired; doing this here rewrites ${fmtTokens(current.nextTokens)}`,
+      'zh-TW': `快取已過期，這則若在這裡做要重寫 ${fmtTokens(current.nextTokens)}`,
+    })
 
     return (
       <Box flexDirection="column">

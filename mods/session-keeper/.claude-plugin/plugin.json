@@ -1,6 +1,6 @@
 {
   "name": "session-keeper",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Shows the prompt cache state on desktop, reads the cache once when idle so a 1h cache does not expire, and suggests handing off to a new session when the context is large",
   "author": {
     "name": "wen-hsiu hsu"
@@ -30,17 +30,6 @@
       "default": 3,
       "min": 1,
       "max": 10
-    },
-    "handoff_gate": {
-      "type": "string",
-      "title": "Offer a handoff for a new task",
-      "description": "When context passes CLAUDE_CTX_GUARD_TOKENS (150k by default), Haiku judges whether a prompt is an unrelated new task. suggest: the prompt is sent as usual and a handoff is offered above the prompt box when it is judged new; block: the prompt is held and you choose; off: no judging (default). Turn it on for a while with /session-keeper on handoff_gate (suggest).",
-      "options": [
-        "suggest",
-        "block",
-        "off"
-      ],
-      "default": "off"
     },
     "away_handoff": {
       "type": "boolean",

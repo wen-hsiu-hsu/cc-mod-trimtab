@@ -6,14 +6,13 @@ Keeps the prompt cache from costing you twice: shows its state on desktop, keeps
 
 | Uses a model | CLI | Desktop | Cloud |
 | --- | --- | --- | --- |
-| Main-model fork when keeping warm and handing off; Haiku when judging a new task. Off by default | Everything except the cache line (desktop only) | Yes | No |
+| Main-model fork when keeping warm and handing off. Off by default | Everything except the cache line (desktop only) | Yes | No |
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
 | `/session-keeper handoff [goal]` | Hand off to a new session now |
-| `/session-keeper stats [days]` | Share of prompts judged a new task with no handoff |
 | `/session-keeper on <feature> [duration]`, `off [feature]` | Turn a model feature on for a while, or off for this session (see [Settings](../settings.md#features-that-use-a-model)) |
 | `/session-keeper status`, `set`, `unset` | See and change settings |
 
@@ -25,14 +24,13 @@ Keep warm and handoff are off by default. The cache state costs no tokens.
 | --- | --- | --- | --- | --- |
 | `keep_warm` keep the cache warm | Main conversation model (fork) | With a 1h cache and a context over 30k, after `idle_minutes` (55) idle minutes; at most `max_keeps` (3) times per idle period | One read of the whole cache (about the context size) plus about 1 output token | The exact prefix of the main conversation's last request (the whole conversation) |
 | `away_handoff` offer a handoff when the cache has expired | Main conversation model (fork) | With a 1h cache, the last keep-warm call writes the handoff summary instead. If you choose handoff and no summary was prepared, it is written once more | One read of the whole cache plus about 1-2k output tokens for the summary. If the cache has expired, it is a full rewrite | Same as above |
-| `handoff_gate` new-task judgment | Haiku | For each prompt after the context passes `CLAUDE_CTX_GUARD_TOKENS` (150k). After you stay, it judges again only after another 50k | About 1-3k input and at most 8 output tokens | The new prompt, the last 5 prompts, and the task and recently touched files from the progress file |
 
 `/session-keeper handoff` is a command you run yourself. The switches do not limit it, and its cost is the same as the handoff summary.
 
-- **How to estimate**: the cost of a fork is about the context token count times the cache read price (0.1 times the input price), plus output. When the cache has expired, use the cache write price instead (for 1h it is 2 times the input price). For example, one keep-warm call on a 150k context costs about the same as 15k input tokens. Haiku's judgment is counted in tokens, and the amount is small.
+- **How to estimate**: the cost of a fork is about the context token count times the cache read price (0.1 times the input price), plus output. When the cache has expired, use the cache write price instead (for 1h it is 2 times the input price). For example, one keep-warm call on a 150k context costs about the same as 15k input tokens.
 - **Where it goes**: everything goes through Claude Code's `$.model` to the same API provider the main conversation uses. Nothing goes anywhere else.
 - **Subscriptions**: Pro / Max do not bill by token, but the calls count toward the usage quota. The conversions above are estimated at API prices.
-- **Turn on**: `/session-keeper on <keep_warm|away_handoff|handoff_gate> [duration]`, or keep it on with `/config` (choose `suggest` or `block` for `handoff_gate`).
+- **Turn on**: `/session-keeper on <keep_warm|away_handoff> [duration]`, or keep it on with `/config`.
 
 ## Cache state
 
@@ -65,17 +63,14 @@ The fork is the main conversation's last request plus one more message. The mode
 
 ## Handoff
 
-When the context is large, working on an unrelated new task, or continuing after the cache expired, costs several times what a new session costs. Handoff only suggests, and never clears automatically. It makes an offer above the input box, and you choose.
+When the context is large, continuing after the cache expired costs several times what a new session costs. Handoff only suggests, and never clears automatically. It makes an offer above the input box, and you choose.
 
-- **Two kinds of offer**: both use the threshold `CLAUDE_CTX_GUARD_TOKENS` (default 150000, the same as when ctx turns yellow in the status line). The context is the input size of the main conversation's last request.
-  - **New task** (`handoff_gate`): Haiku reads the new prompt, the last 5 prompts, and the task and recently touched files from the progress file, and judges whether it is an unrelated new task. When unsure, it judges the task as related. `suggest`: the prompt is sent as usual, the judgment runs in the background, and the offer is shown only if the prompt is judged a new task. `block`: the prompt is held back until the judgment is done (at most 8 seconds), and if it is judged a new task, it is stopped so you can choose. `off`: no judgment. After you press "Stay here", or ignore the offer and send the next prompt, the offer comes again only after the context grows another 50k.
-  - **Cache expired** (`away_handoff`): when the cache TTL has passed and the context is over the threshold, it stops the prompt and offers a handoff or "Keep working here", which sends the prompt unchanged. Typing another message directly also counts as staying, and the two messages are sent together. Attachments cannot be carried over, so a prompt with attachments is not stopped.
+- **When it offers**: the threshold is `CLAUDE_CTX_GUARD_TOKENS` (default 150000, the same as when ctx turns yellow in the status line). The context is the input size of the main conversation's last request.
+  - `away_handoff`: when the cache TTL has passed and the context is over the threshold, it stops the prompt and offers a handoff or "Keep working here", which sends the prompt unchanged. Typing another message directly also counts as staying, and the two messages are sent together. Attachments cannot be carried over, so a prompt with attachments is not stopped.
 - **What a handoff does**: a fork of the main conversation writes a handoff summary (goal, verified, not verified, approaches that failed, unfinished things, decisions and limits, related files and check commands, one next step, open questions, and a free-form "other"; content that is already in a spec, a commit or elsewhere is written as a path only, and no secrets) → writes it to `.claude/progress.md` (added to `.git/info/exclude`) → `/clear` → puts it in the new session's input box as a draft, which you read and may edit before sending.
-  - New task: the draft contains only the new prompt. The summary of the old work stays only in the progress file, for coming back to it later; a new session does not load it on its own. In `suggest` mode the new prompt has already been sent. Pressing handoff first interrupts its answer, and the summary does not cover it.
   - Cache expired, or `/session-keeper handoff [goal]`: the draft is the summary plus your prompt.
   - Messages you type during the handoff are held back first (identical content is recorded once) and are put into the draft together. If no summary is produced (3-minute timeout or failure), you stay in the original session, and the held-back prompts are put back into the input box.
 - **Summary prepared in advance**: forking after the cache expired means paying for a full rewrite first. So with a 1h TTL, the last keep-warm call produces the handoff summary instead (it reads the same warm cache, with only the extra output). When you come back, if the cache has expired and the main conversation made no new request in the meantime, the summary is used directly and no fork is made.
-- **Record**: each judgment and your choice (hand off, stay, ignore) is stored in `$.store` (the latest 300 entries). `/session-keeper stats [days]` shows the share of prompts judged a new task with no handoff. Use it to decide whether to switch to `block`.
 
 ## Settings
 
@@ -84,7 +79,6 @@ When the context is large, working on an unrelated new task, or continuing after
 | `keep_warm` | off | | Can only turn it off | Keep a 1h cache warm while idle |
 | `idle_minutes` | 55 | 5-59 | Can only raise it | Idle minutes before a keep-warm is sent |
 | `max_keeps` | 3 | 1-10 | Can only lower it | Most keep-warms in one idle stretch |
-| `handoff_gate` | `off` | `suggest` / `block` / `off` | Cannot be set | Judge whether a prompt is an unrelated new task |
 | `away_handoff` | off | | Can only turn it off | Offer a handoff when the cache has expired |
 
 `CLAUDE_CTX_GUARD_TOKENS` (an environment variable, default 150000) sets the handoff threshold. For the layers and `/session-keeper on` / `off`, see [Settings](../settings.md).
@@ -92,4 +86,3 @@ When the context is large, working on an unrelated new task, or continuing after
 ## Known limitations
 
 - The handoff relies on putting the draft into the input box after `/clear`. If it cannot be put in (for example a dialog is in the way), a toast says so, and the summary is still in `.claude/progress.md`.
-- When an offer appears in `suggest` mode, the new prompt has already paid for a round of large context.

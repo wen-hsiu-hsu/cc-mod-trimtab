@@ -29,12 +29,12 @@ export type CacheMeter = {
   keeps: number
 }
 
-// Why a handoff runs: `/session-keeper handoff`, the new-task gate, or a cold cache under a large context.
-export type HandoffKind = 'manual' | 'new-task' | 'away'
+// Why a handoff runs: `/session-keeper handoff`, or a cold cache under a large context.
+export type HandoffKind = 'manual' | 'away'
 
 // An offer to hand off, drawn above the prompt with its two buttons.
 export type Offer = {
-  kind: 'new-task' | 'away'
+  kind: 'away'
   // The prompt the offer is about: held back from the session when `isHeld`, else already sent.
   prompt: string
   isHeld: boolean
@@ -49,9 +49,6 @@ export type Handing = { kind: HandoffKind; startedAt: number; held: string[] }
 // main thread has made no request since (`lastAt` still the meter's).
 export type AwaySummary = { sessionId: string; lastAt: number; text: string }
 
-// After the person kept working here, no new-task offer until the context passes `tokens`.
-export type GateQuiet = { sessionId: string; tokens: number }
-
 declare module 'claude-code' {
   interface PluginState {
     'session-keeper': {
@@ -60,7 +57,6 @@ declare module 'claude-code' {
       offer: Offer | null
       handing: Handing | null
       away: AwaySummary | null
-      quiet: GateQuiet
       // When each feature switched on by `/session-keeper on` goes back.
       onUntil: Record<string, number>
     }

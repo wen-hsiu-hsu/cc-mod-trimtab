@@ -40,7 +40,7 @@ Every mod registers `/<mod>` with the same subcommands:
 
 ## Features that use a model
 
-Features that use a model (`keep_warm`, `away_handoff` and `handoff_gate` of `session-keeper`, and `distill` of `project-memory`) are **off by default**. For costs, see "Cost" on the [session-keeper](mods/session-keeper.md#cost) and [project-memory](mods/project-memory.md#cost) pages:
+Features that use a model (`keep_warm` and `away_handoff` of `session-keeper`, and `distill` of `project-memory`) are **off by default**. For costs, see "Cost" on the [session-keeper](mods/session-keeper.md#cost) and [project-memory](mods/project-memory.md#cost) pages:
 
 - **Temporary on**: `/<mod> on`. It turns off by itself when the time is up or the session ends (including `/clear`), and writes no file. While it is on, one gray line above the input box shows it, for example `session-keeper on · keep_warm 1h42m`. When a mod has more than one such feature, name the feature (`/session-keeper on keep_warm 2h`). A feature that is already always on through settings does not change.
 - **Always on**: `/config`, `.claude/cc-mod-trimtab.local.json` or the user-level file. The committed `.claude/cc-mod-trimtab.json` in the repo cannot turn them on.
@@ -56,7 +56,7 @@ What the repo file may do depends on the kind of setting. Values that break the 
 | Protection | `commit_format` of `tool-guard` | Can only turn it on |
 | Protection | `allow` and `bypass_marker` of `secret-scrub`; `rm_skip_paths` of `tool-guard` | Cannot be set (they would loosen protection) |
 | Protection | `custom_rules` of `secret-scrub` | Cannot be set: JavaScript regular expressions have no timeout, and a rule that backtracks forever would hang every prompt |
-| Cost | `keep_warm`, `away_handoff`, `max_keeps`, `idle_minutes`, `handoff_gate` of `session-keeper`; `distill`, `distill_every`, `min_context_k`, `idle_minutes` of `project-memory` | Can only turn off or lower the spending; `handoff_gate` and `idle_minutes` of `project-memory` cannot be set |
+| Cost | `keep_warm`, `away_handoff`, `max_keeps`, `idle_minutes` of `session-keeper`; `distill`, `distill_every`, `min_context_k`, `idle_minutes` of `project-memory` | Can only turn off or lower the spending; `idle_minutes` of `project-memory` cannot be set |
 | General | Others (for example the thresholds of `output-trimmer`, `commit_pattern` and `strip_attribution` of `tool-guard`) | Can be set freely, except `language` and the `ledger` of `subagent-dispatch`, which cannot be set |
 
 After you change a file, `/<mod> status` rereads it. At other times the files are read once when the session starts.

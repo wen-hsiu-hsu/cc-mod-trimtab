@@ -1,29 +1,18 @@
-// Handoff to a new session: the texts, the new-task gate's prompt and the progress file.
+// Handoff to a new session: the texts and the progress file.
 // Pure functions, no `$`; sending, clearing and drawing are in register.tsx.
 import type { CacheMeter, HandoffKind } from '../types'
 import { pick, writeIn, type Lang } from './config'
 import { TTL_MS } from './meter'
 
 // Shared with project-memory, which writes the file after each distill: session-keeper overwrites
-// it with a handoff summary and reads its task line for the new-task gate.
+// it with a handoff summary.
 export const PROGRESS_FILE = '.claude/progress.md'
 export const DEFAULT_THRESHOLD = 150_000
-// After the person kept working here, the context must grow this much before the next offer.
-export const QUIET_TOKENS = 50_000
-export const GATE_LOG_KEEP = 300
-const GATE_PROMPTS = 5
-const GATE_FILES = 8
 
-export type GateMode = 'off' | 'suggest' | 'block'
-export type HandoffConfig = { gate: GateMode; isAwayOn: boolean }
+export type HandoffConfig = { isAwayOn: boolean }
 
 export function handoffConfig(options: Record<string, unknown>): HandoffConfig {
-  const gate = options.handoff_gate
-
-  return {
-    gate: gate === 'suggest' || gate === 'block' ? gate : 'off',
-    isAwayOn: options.away_handoff === true,
-  }
+  return { isAwayOn: options.away_handoff === true }
 }
 
 // The same threshold as the status line's ctx colour.
@@ -35,14 +24,10 @@ export function thresholdOf(env: string | undefined): number {
 
 // Sections ordered by what a successor most often gets wrong: taking unverified work for done,
 // retrying what failed, missing what still runs, forgetting the person's limits.
-// `isNewTaskIn`: the unrelated prompt went into the conversation (suggest mode), so the summary leaves it out.
 // The prompt is English; the language the summary is written in follows the `language` setting.
-export function handoffPrompt(kind: HandoffKind, isNewTaskIn = false, lang: Lang = 'en'): string {
+export function handoffPrompt(lang: Lang = 'en'): string {
   return [
     'Write a handoff for the new conversation that takes over this work. Start the first line with "HANDOFF:" and a one-sentence goal; keep the whole under 1800 words (1800 characters in Chinese).',
-    ...(kind === 'new-task' && isNewTaskIn
-      ? ['The last user message is an unrelated new task; leave it out of the handoff and cover only the work before it.']
-      : []),
     'In order:',
     '1. Goal',
     '2. Verified: checks actually run with their results seen (tests, builds, command output); give the results',
@@ -64,9 +49,6 @@ export function handoffPrompt(kind: HandoffKind, isNewTaskIn = false, lang: Lang
 // The new session's draft: what the person reviews before sending.
 export function handoffDraft(kind: HandoffKind, summary: string, prompt: string, held: readonly string[], lang: Lang = 'en'): string {
   const asked = [prompt, ...held].map(s => s.trim()).filter(s => s !== '')
-  if (kind === 'new-task') {
-    return asked.join('\n\n')
-  }
   const intro =
     kind === 'away'
       ? pick(lang, {
@@ -90,134 +72,6 @@ export function isColdAndLarge(meter: CacheMeter, sessionId: string, now: number
     meter.ttl !== null &&
     now - meter.lastAt >= TTL_MS[meter.ttl]
   )
-}
-
-// The context the new-task gate starts at: the threshold, or past the quiet mark after a stay.
-export function gateFloor(threshold: number, quiet: { sessionId: string; tokens: number }, sessionId: string): number {
-  return quiet.sessionId === sessionId ? Math.max(threshold, quiet.tokens) : threshold
-}
-
-// Sent to the model only, so always English.
-export const GATE_SYSTEM = [
-  'You judge whether a new message the user sent in a coding conversation continues the current work or starts an unrelated new task.',
-  "Follow-ups, corrections, additions, answers to Claude's questions, and the next step on the same feature or the same files all count as continuing (related).",
-  'Only starting something unrelated to the current work counts as a new task (new).',
-  'When unsure, answer related. Reply with one word: related or new.',
-].join('\n')
-
-type GateMessage = { role: 'user' | 'assistant'; text: string; toolUses: readonly { input: Record<string, unknown> }[] }
-
-// What the gate's model reads: the task in the progress file, the latest prompts, the files touched.
-export function gatePrompt(text: string, messages: readonly GateMessage[], task: string | undefined): string {
-  const prompts = messages
-    .filter(m => m.role === 'user' && m.text.trim() !== '')
-    .slice(-GATE_PROMPTS)
-    .map(m => `- ${clip(m.text, 300)}`)
-  const files: string[] = []
-  for (const m of [...messages].reverse()) {
-    for (const use of m.toolUses) {
-      const path = use.input.file_path ?? use.input.path
-      if (typeof path === 'string' && !files.includes(path)) {
-        files.push(path)
-      }
-    }
-    if (files.length >= GATE_FILES) {
-      break
-    }
-  }
-
-  return [
-    `Current task (from the progress file; may lag behind): ${task ?? '(none)'}`,
-    '',
-    'Recent user messages:',
-    ...(prompts.length > 0 ? prompts : ['(none)']),
-    '',
-    `Files touched recently: ${files.length > 0 ? files.slice(0, GATE_FILES).join(', ') : '(none)'}`,
-    '',
-    'New message:',
-    clip(text, 1000),
-  ].join('\n')
-}
-
-export function parseVerdict(reply: string): 'new' | 'related' | undefined {
-  const word = reply.trim().toLowerCase()
-  if (word.startsWith('new')) {
-    return 'new'
-  }
-
-  return word.startsWith('related') ? 'related' : undefined
-}
-
-function clip(text: string, max: number): string {
-  const flat = text.replace(/\s+/g, ' ').trim()
-
-  return flat.length > max ? `${flat.slice(0, max)}…` : flat
-}
-
-// ---------- the gate's log: verdicts against what the person chose ----------
-
-export type GateChoice = 'handoff' | 'stay' | 'ignored'
-export type GateEntry = {
-  at: number
-  context: number
-  mode: GateMode
-  verdict: 'new' | 'related'
-  choice?: GateChoice
-  prompt: string
-}
-
-export const gateEntry = (at: number, context: number, mode: GateMode, verdict: 'new' | 'related', text: string): GateEntry => ({
-  at,
-  context,
-  mode,
-  verdict,
-  prompt: clip(text, 60),
-})
-
-export function gateStats(log: readonly GateEntry[], now: number, days: number, lang: Lang = 'en'): string {
-  const since = now - days * 24 * 60 * 60_000
-  const recent = log.filter(e => e.at >= since)
-  const offered = recent.filter(e => e.verdict === 'new')
-  const count = (choice: GateChoice) => offered.filter(e => e.choice === choice).length
-  const [handoff, stay, ignored] = [count('handoff'), count('stay'), count('ignored')]
-  const answered = handoff + stay + ignored
-  const wrong = answered === 0 ? '—' : `${Math.round(((stay + ignored) / answered) * 100)}%`
-
-  return [
-    pick(lang, {
-      en: `new-task gate, last ${days} days: ${recent.length} judged, ${offered.length} judged new`,
-      'zh-TW': `new-task gate，最近 ${days} 天：判斷 ${recent.length} 次，判為新任務 ${offered.length} 次`,
-    }),
-    pick(lang, {
-      en: `  handed off ${handoff}, stayed ${stay}, ignored ${ignored}; share judged new but not handed off ${wrong}`,
-      'zh-TW': `  交接 ${handoff}、留下 ${stay}、忽略 ${ignored}；判為新任務卻沒交接的比例 ${wrong}`,
-    }),
-    ...offered.slice(-10).map(e => `  ${e.choice ?? pick(lang, { en: 'no response', 'zh-TW': '未回應' })}  ${Math.round(e.context / 1000)}k  ${e.prompt}`),
-  ].join('\n')
-}
-
-// ---------- the progress file ----------
-
-export type ProgressHead = { session: string; updated: number; source: string }
-
-export function parseProgress(text: string): { head: ProgressHead; body: string } | undefined {
-  const match = /^---\n([\s\S]*?)\n---\n?/.exec(text)
-  if (match === null) {
-    return undefined
-  }
-  const field = (name: string) => new RegExp(`^${name}:\\s*(.*)$`, 'm').exec(match[1] ?? '')?.[1]?.trim() ?? ''
-  const updated = Date.parse(field('updated'))
-
-  return Number.isNaN(updated)
-    ? undefined
-    : { head: { session: field('session'), updated, source: field('source') }, body: text.slice(match[0].length).trim() }
-}
-
-// The task line of the file, as project-memory writes it (in either language), or the summary's HANDOFF line.
-export function progressTask(body: string): string | undefined {
-  const line = /^- (?:任務：|Task:\s*)(.+)$/m.exec(body)?.[1] ?? /^HANDOFF:\s*(.+)$/m.exec(body)?.[1]
-
-  return line === undefined ? undefined : clip(line, 120)
 }
 
 export function renderHandoff(summary: string, session: string, at: number, stamp: string, lang: Lang = 'en'): string {

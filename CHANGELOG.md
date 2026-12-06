@@ -5,6 +5,13 @@ Repository releases are tagged `vX.Y.Z` and list the mod versions they ship.
 
 ## [Unreleased]
 
+- `session-keeper` 0.5.0:
+  - Removed: `handoff_gate` (the new-task check) and `/session-keeper stats`.
+    It asked Haiku about every prompt over the threshold and was never taken
+    up. The away handoff, `/session-keeper handoff` and keep-warm are
+    unchanged. A `handoff_gate` key left in your settings does nothing and can
+    be deleted. The stored `gate-log` and `offered:*` keys are deleted once at
+    session start.
 - `output-trimmer` 0.1.2:
   - Fixed: reads written as several steps (`cd x; cat a`, `P=x; sed -n 1,9p $P`,
     `for f in *; do cat $f; done`) were trimmed. Every step is now checked,
