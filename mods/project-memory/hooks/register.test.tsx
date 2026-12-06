@@ -158,7 +158,7 @@ describe('/project-memory list', () => {
 describe('distill actions', () => {
   test('keeps a feedback memory only with a quote the person said', () => {
     const user = userTextOf([{ role: 'user', text: '以後 commit 前都要先跑 lint', toolUses: [] }])
-    const good = { op: 'add_memory', type: 'feedback', title: 'commit 前先跑 lint', evidence: 'e', quote: 'commit 前都要…跑 lint' }
+    const good = { op: 'add_memory', type: 'feedback', title: 'commit 前先跑 lint', not_in_repo: 'n', evidence: 'e', quote: 'commit 前都要…跑 lint' }
     const bad = { ...good, quote: '我說過要跑 lint' }
     const none = { ...good, quote: undefined }
     const { actions: list, rejected } = parseActions(actions(good, bad, none), EMPTY, user)
@@ -174,14 +174,28 @@ describe('distill actions', () => {
     expect(parseActions(secret, EMPTY).rejected.samples).toEqual(['looks like a secret: (content not recorded)'])
   })
 
+  test('drops a new memory that does not say why the repo cannot show it', () => {
+    const add = (over: object) => parseActions(actions({ op: 'add_memory', type: 'project', title: 't', not_in_repo: 'n', evidence: 'e', ...over }), EMPTY, '', undefined, 'zh-TW')
+    expect(add({}).actions.length).toBe(1)
+    for (const bad of [{ not_in_repo: undefined }, { not_in_repo: '  ' }]) {
+      const { actions: list, rejected } = add(bad)
+      expect(list).toEqual([])
+      expect(rejected).toMatchObject({ count: 1, samples: [expect.stringContaining('缺少 not_in_repo')] })
+    }
+    expect(add({ not_in_repo: 'x'.repeat(101) }).rejected.count).toBe(1)
+    // Only an add needs it.
+    const notes: Notes = { ...EMPTY, memory: [mem()] }
+    expect(parseActions(actions({ op: 'update_memory', id: 'M1', type: 'project', title: 't' }), notes).actions.length).toBe(1)
+  })
+
   test('takes repository-relative paths only', () => {
-    const add = (paths: unknown) => parseActions(actions({ op: 'add_memory', type: 'project', title: 't', evidence: 'e', paths }), EMPTY).actions
+    const add = (paths: unknown) => parseActions(actions({ op: 'add_memory', type: 'project', title: 't', not_in_repo: 'n', evidence: 'e', paths }), EMPTY).actions
     expect(add(['./src/a.ts'])).toMatchObject([{ paths: [{ path: 'src/a.ts' }] }])
     for (const bad of [['/etc/passwd'], ['../x'], ['a', 'b', 'c', 'd'], 'src/a.ts', [{ path: '../x', anchor: 'function a' }]]) expect(add(bad)).toEqual([])
   })
 
   test('keeps an anchor of six or more characters that is not a bare keyword, else only the path', () => {
-    const add = (paths: unknown) => (parseActions(actions({ op: 'add_memory', type: 'project', title: 't', evidence: 'e', paths }), EMPTY).actions[0] as { paths: unknown }).paths
+    const add = (paths: unknown) => (parseActions(actions({ op: 'add_memory', type: 'project', title: 't', not_in_repo: 'n', evidence: 'e', paths }), EMPTY).actions[0] as { paths: unknown }).paths
     expect(add([{ path: 'a.ts', anchor: 'function migrate(' }, { path: 'b.ts', anchor: 'short' }, { path: 'c.ts', anchor: 'Export' }])).toEqual([
       { path: 'a.ts', anchor: 'function migrate(' },
       { path: 'b.ts' },
@@ -237,7 +251,7 @@ describe('distill actions', () => {
   test('a merge answer may only update and invalidate', () => {
     const notes: Notes = { ...EMPTY, memory: [mem()] }
     const { actions: list, rejected } = parseActions(
-      actions({ op: 'add_memory', type: 'project', title: 'n', evidence: 'e' }, { op: 'delete_memory', id: 'M1', reason: '重複' }),
+      actions({ op: 'add_memory', type: 'project', title: 'n', not_in_repo: 'n', evidence: 'e' }, { op: 'delete_memory', id: 'M1', reason: '重複' }),
       notes,
       '',
       MERGE_OPS,
@@ -598,7 +612,7 @@ test('asks once per session to propose a rule for the repo, and drops its file w
 const BUILTIN = '---\nname: use-bun\ndescription: this repo uses bun, not npm\nmetadata:\n  type: feedback\n---\n\nUse bun.\n'
 
 test('shows the model the memories the built-in memory wrote, and never writes them', async ($, on) => {
-  const world = engine(on, [actions({ op: 'add_memory', type: 'project', title: '另一條', evidence: 'e' })])
+  const world = engine(on, [actions({ op: 'add_memory', type: 'project', title: '另一條', not_in_repo: 'n', evidence: 'e' })])
   world.files.set(`${DIR}/feedback_bun.md`, BUILTIN)
   await $.session.start(START)
   world.state.turns = 1

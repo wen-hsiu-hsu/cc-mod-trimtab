@@ -94,11 +94,12 @@ export function distillPrompt(anchor: string | undefined, notes: Notes, activeDa
     'Types: user (the user\'s preferences and ways of working), feedback (approaches the user corrected, or confirmed to work), project (decisions, constraints and reasons that cannot be derived from the code or git), reference (where external information lives).',
     `- title: one conclusion, at most 40 characters (over ${TITLE_MAX} characters and the whole entry is dropped); from this line alone one knows what to do or what to know; no backstory, dates, PR numbers or quotes`,
     `- how, why: one sentence each, at most ${FIELD_MAX} characters, optional; no stories, quotes or progress`,
+    `- not_in_repo: required on add_memory, one line (at most ${FIELD_MAX} characters): why this cannot be seen from the repo (code, config files, hooks, CI); an add without it is dropped. It is a check on you and is not written to the file`,
     `- evidence: what happened and where it was verified (at most ${EVIDENCE_MAX} characters), for later curation; the program adds the date and session, do not write them`,
     `- paths: when the entry is about specific files in the repo, list them, at most ${PATHS_MAX}: path relative to the repo root, and anchor, a string copied exactly from that file that the entry relies on (a function or config key name, ${ANCHOR_MIN} to ${ANCHOR_MAX} characters, not a bare language keyword; omit it when there is none). Omit paths when the entry is not about specific files. The program checks at every distill that each file still exists and still contains its anchor`,
     '- one entry says one thing: three things learned in a conversation make three entries',
     '- user and feedback entries must carry a quote: the user\'s own words from the conversation, copied exactly (you may use … to skip the middle). The program compares it with the user messages; if the words are not found, the user did not say it, so make it a project or reference entry, or do not write it. What the assistant did on its own is not something the user asked for',
-    'Do not record: what can be derived from the code, what CLAUDE.md already says, progress and to-dos, state that goes stale, which code was changed this time, guesses, any key or credential.',
+    'Do not record: what the code, config files, or an existing hook or CI check already show or enforce, what CLAUDE.md already says, progress and to-dos, state that goes stale, which code was changed this time, guesses, any key or credential.',
     'Ask yourself: a month from now, in a new conversation in this workspace, is this entry still correct and still useful?',
     'Compare with the current memories: the same meaning, leave it; an addition or correction, update_memory; overturned, delete_memory; prefer update_memory, and never write a reworded duplicate.',
     'When a memory above (M1, M2, …) says the same as one of the memories written by Claude Code itself, delete_memory it (superseded_by: that memory\'s name) and do not add it again.',
@@ -125,7 +126,7 @@ export function distillPrompt(anchor: string | undefined, notes: Notes, activeDa
     '',
     'Output format (copy the markers; one JSON object per line, no other text; leave it empty when nothing changes):',
     ACTIONS_START,
-    '{"op":"add_memory","type":"feedback","title":"…","how":"…","why":"…","evidence":"…","quote":"…","paths":[{"path":"src/…","anchor":"…"}]}',
+    '{"op":"add_memory","type":"feedback","title":"…","how":"…","why":"…","not_in_repo":"…","evidence":"…","quote":"…","paths":[{"path":"src/…","anchor":"…"}]}',
     '{"op":"update_memory","id":"M3","type":"project","title":"…","how":"…","why":"…","evidence":"new evidence, may be omitted","paths":[{"path":"…","anchor":"…"}]}',
     '{"op":"confirm_memory","id":"M2","evidence":"…"}',
     '{"op":"delete_memory","id":"M7","reason":"…","superseded_by":"M4"}',
@@ -280,8 +281,9 @@ function toAction(o: Record<string, unknown>, notes: Notes, userText: string, la
     case 'add_memory': {
       const m = memory(false)
       if (typeof m === 'string') return m
+      const notInRepo = str(o.not_in_repo)
 
-      return missing(lang, { evidence: m.evidence }) ?? { op: 'add_memory', ...m, evidence: m.evidence! }
+      return missing(lang, { not_in_repo: notInRepo, evidence: m.evidence }) ?? tooLong(lang, { not_in_repo: [notInRepo, FIELD_MAX] }) ?? { op: 'add_memory', ...m, evidence: m.evidence! }
     }
     case 'update_memory': {
       const r = ref('M')
