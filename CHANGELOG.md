@@ -5,6 +5,17 @@ Repository releases are tagged `vX.Y.Z` and list the mod versions they ship.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-07
+
+| Mod | Version |
+| --- | --- |
+| `open-items` | 0.7.0 |
+| `output-trimmer` | 0.1.2 |
+| `project-memory` | 0.3.0 |
+| `self-check` | 0.2.0 |
+| `session-keeper` | 0.5.0 |
+| `all` | 0.2.0 |
+
 - `tool-guard`: removed. It is no longer in the marketplace or the `all`
   bundle (`all` 0.2.0); uninstall it with `/plugin uninstall tool-guard@cc-mod-trimtab`.
   Its settings do nothing and can be deleted. See ADR 0035.
