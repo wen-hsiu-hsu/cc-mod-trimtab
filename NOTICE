@@ -6,7 +6,6 @@ used under the MIT License:
 
 - mods/self-check/hooks/loops.ts      (from hooks/loops.ts)
 - mods/project-memory/hooks/distill.ts (from distill.ts)
-- mods/project-memory/hooks/promote.ts (from promote.ts)
 
 The keep-warm, progress resume, project notes, handoff gate and self-check
 features were rewritten from the same project's ideas.

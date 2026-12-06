@@ -27,12 +27,11 @@ cc-mod-trimtab 還沒做的事：待辦、待實測、暫緩與不做的提案�
 | bash-edit-snapshot（`tool-guard` 在 Bash 寫檔指令前用 `git stash create` 存快照，`/undo-bash [n]` 還原；`/rewind` 只追蹤 Edit／Write） | 2026-10-11 檢視約一個月的使用紀錄：Bash 寫檔（`sed -i`、`python3`、重導向、heredoc）很常見，但沒有一次造成損失，改錯的都在寫入前被檢查擋下或用 git 輕易救回；目標多是已 commit 的檔案，快照多保護的範圍很小 | Bash 寫檔讓未 commit 的內容遺失或要手動重建、且 `/rewind` 救不回；使用者因 Bash 改檔要求還原；或對未 commit 的檔案做大範圍取代出錯。做的時候寫檔偵測也複製到 `self-check` 的 `noteCall` |
 | classifier-retry（auto mode 分類器沒給判定時重試） | 實際發生的次數少；不確定同一個工具呼叫裡能否再呼叫一次 `next` | 頻率上升，或確認 API 支援重試 |
 | open-items 的 Haiku 抽取 | 每輪都要花 token；先觀察 track 工具與選項解析的漏抓率 | `/open-items stats` 的漏抓率明顯偏高（2026-10-13 起只計你回覆超過 14 字的問句，短答與非本人訊息不計；之前 65% 的漏抓多半是「要 commit 嗎？」這類一句話就答完的確認，那些計數已作廢） |
-| project-memory 把有相關檔案的規則改寫進 `.claude/rules/<名稱>.md`（frontmatter `paths` 填相關檔案，只在碰到這些檔案時載入；沒有相關檔案的規則與流程類規則照舊寫進 CLAUDE.md，先問使用者不變） | 2026-10-12 決定先不做：寫進 repo 的規則還很少，CLAUDE.md 佔的 context 不成問題；相關檔案記不完整時，規則該出現卻不載入。依據見「查證結果」第 13 條 | CLAUDE.md 因升級進來的規則明顯變長（例如超過 200 行），或升級的規則多半只跟少數檔案有關。做的時候：改 `promote.ts` 的交代與 `mark_in_project` 的說明，由模型判斷規則屬於哪一種，新增 ADR 取代 0016 的這一點 |
 | project-memory 的 `<private>` 標記（訊息中標起來的段落不送去整理；claude-mem 的做法） | 2026-10-12 決定略過：`/project-memory off` 已能在這個 session 停止自動整理，送出前也已用 `secret-scrub` 的規則遮蔽金鑰 | 開著自動整理時需要只排除某一段（例如貼上客戶資料），而 `off` 再 `on` 不夠用；或發現敏感內容被寫進記憶 |
 | project-memory 只送相關的記憶給模型（Mem0 只送相似的前 10 筆） | 要 embedding 或相似度比對；記憶少時整份清單送得進去，`MEMORY.md` 也限 60 條 | 記憶（含失效前）超過約 150 條、或整理輸出常被截斷（debug log 的「丟棄 N 行」中出現 JSON 錯誤） |
 | project-memory 的離線評估集（照 LongMemEval 分類標 30–50 段對話的預期整理結果，量抽取與更新的錯誤率） | 成本較高，要先累積一段時間的真實整理結果才有素材 | 用過一個月以上，或懷疑整理品質（記錯、漏記、重複）時 |
 | `tool-guard` 的 cmd-rewrite（Bash 執行前依 repo 設定的 `{ "match", "replace" }` 改寫指令，例如 `npx vitest run` 換成 `npm run test:brief --`；改寫時提示一次，進版控的規則第一次生效前要使用者核准） | 2026-10-11 查一個多月的 prompt 與 transcript：沒有一次因為 Claude 沒照 CLAUDE.md 的指令規則而糾正；唯一一條「該用 X 不要用 Y」的規則才加 5 天，之後還沒有 session 可看 | 有這類規則的 repo 累積 5 個以上 session 後，仍有 2 次以上被糾正或照舊跑錯的指令。先做最窄的版本：設定檔寫死的字面 match／replace |
-| `tool-guard` 的學來的守門（`/tool-guard suggest` 把 memory 中出現 3 次以上的規則交給模型草擬工具呼叫前的比對式，核准才生效；上游 `guards.ts`） | 同一次查證：沒有同一種工具呼叫錯誤在不同 session 被糾正 3 次以上；反覆出現的糾正是寫作風格與流程，比對式擋不了；規則提升已由 `project-memory` 的「3 個 session 證實」處理 | 同一個工具呼叫錯誤在不同 session 被糾正 3 次以上，且寫得成字面比對式。先做使用者自己在設定檔寫 block／warn 比對式，不用模型草擬 |
+| `tool-guard` 的學來的守門（`/tool-guard suggest` 把 memory 中的規則交給模型草擬工具呼叫前的比對式，核准才生效；上游 `guards.ts`） | 同一次查證：沒有同一種工具呼叫錯誤在不同 session 被糾正 3 次以上；反覆出現的糾正是寫作風格與流程，比對式擋不了；`project-memory` 的規則計數與升級已移除（ADR 0034），沒有現成的來源可用 | 同一個工具呼叫錯誤在不同 session 被糾正 3 次以上，且寫得成字面比對式。先做使用者自己在設定檔寫 block／warn 比對式，不用模型草擬 |
 | CI 跑 `tsc` | 型別檔只在 Claude Code 載入 mod 時產生，CI 拿不到 | Claude Code 提供產生型別檔的指令，或型別檔有公開的套件 |
 
 ### 不做
@@ -43,6 +42,7 @@ cc-mod-trimtab 還沒做的事：待辦、待實測、暫緩與不做的提案�
 | 讓使用者在自己的終端機確認方塊字元會不會錯位（subagent-dispatch 第一次開 stats pane 時畫 `■` 與 `▆` 加對齊參考線，讓使用者選方塊字元或底色空格） | 2026-10-15 決定不做：`·`、`─`、`●`、`→` 這些 pane 上的字元與 Claude Code 自己的介面一樣是 East Asian Ambiguous 寬度，終端機把 ambiguous 當全形時整個畫面都會錯位，只換熱圖與長條沒有用 |
 | session-keeper 的 `handoff_gate`（新任務判斷） | 2026-12-07 移除（0.5.0）：近 30 天問 Haiku 300 次、判為新任務 4 次，使用者接受交接 0 次（留下 2、忽略 2）。見 ADR 0032 |
 | `subagent-dispatch` 的分派提醒（Opus 派出沒寫理由、或 fork 偏多時提醒） | 2026-12-07 重新評估：條件已達（非 fork 的 Opus 派出 153 次，一個 session 最多 fork 21 次），但原定只標在 `stats`，而 `stats` 自 10-16 起沒開過；模型選擇交給使用者的指示管，不做提醒 |
+| project-memory 把有相關檔案的規則改寫進 `.claude/rules/<名稱>.md`，以及規則與流程升級到 CLAUDE.md、專案 skill 的整條路徑 | 2026-12-07 移除（0.3.0）：60 天內升級路徑一次都沒跑（`mark_in_project` 呼叫 0 次、規則只有 2 條、次數 1 與 2），另外 84% 的記憶是 project 類、很多是 repo 已經看得到的。見 ADR 0034 |
 | next-step suggest（預填下一步指令） | 仍要多跑一輪，省不到 token；Claude Code 已有內建的 prompt 建議 |
 | done-notifier（回合太久或等授權時通知） | Claude Code settings 的 `Notification` / `Stop` hook 加一行系統通知指令就能做到，不需要 mod |
 | cloud-meter（用 `$.ui.status` 顯示 ctx、cache、額度，給沒有 status line 的雲端用） | 2026-10-06 實測：debug log 顯示有算出內容並呼叫 `$.ui.status`，但互動畫面上沒有出現；已移除 |
@@ -65,7 +65,7 @@ cc-mod-trimtab 還沒做的事：待辦、待實測、暫緩與不做的提案�
 10. 2026-10-12 改名 `agent-dispatch` → `subagent-dispatch`：`$.store` 的檔名是 `<mod>_<marketplace>-<雜湊>.json`，雜湊依 plugin 算，所以新名稱用新檔案，舊帳本不會跟著搬，要手動併入（session key 不重疊）；舊 session 在 `/reload-plugins` 前仍寫舊檔。在隔離的 `CLAUDE_CONFIG_DIR` 驗證過新名稱可安裝、舊名稱找不到。
 11. 用 `--plugin-dir` 開的 session 讀 `pluginConfigs` 的 key 是 `<mod>` 或 `<mod>@inline`，讀不到 `<mod>@cc-mod-trimtab` 的值（2026-10-11），所以測試 session 測不到用 `/config` 常開的行為。
 12. `$.session.usage()` 回傳 `rateLimits: { kind, percentUsed, resetsAt? }[]`，`kind` 有 `five_hour`、`seven_day` 與 gateway 的 `spend_limit`；不是訂閱制或還沒讀到數值時是空陣列，呼叫不花 token（依本機型別檔，2026-10-12）。`project-memory` 的 `max_rate_used` 依此判斷；實際訂閱帳號上的數值還沒在執行中的 session 確認。
-13. 依路徑載入的規則：`.claude/rules/`（含子資料夾）的 `.md` 加 frontmatter `paths`（YAML 清單或逗號分隔，glob），只在 Read／Write／Edit 或 `cat` 碰到符合的檔案時載入；沒有 `paths` 的規則啟動就載入，和 `.claude/CLAUDE.md` 同優先（[memory 文件](https://code.claude.com/docs/en/memory)）。2026-10-12 在 2.1.296 用 `claude -p` 實測：規則限 `src/**/*.ts`，不讀檔或讀 `docs/b.md` 時答不出規則內容，讀 `src/a.ts` 後答得出。→ 見「暫緩」的「規則改寫進 `.claude/rules`」。
+13. 依路徑載入的規則：`.claude/rules/`（含子資料夾）的 `.md` 加 frontmatter `paths`（YAML 清單或逗號分隔，glob），只在 Read／Write／Edit 或 `cat` 碰到符合的檔案時載入；沒有 `paths` 的規則啟動就載入，和 `.claude/CLAUDE.md` 同優先（[memory 文件](https://code.claude.com/docs/en/memory)）。2026-10-12 在 2.1.296 用 `claude -p` 實測：規則限 `src/**/*.ts`，不讀檔或讀 `docs/b.md` 時答不出規則內容，讀 `src/a.ts` 後答得出。→ 原本據此考慮的「規則改寫進 `.claude/rules`」已列入「不做」。
 14. 2026-10-13 用 prototype 在 2.1.296 實測 pane 的焦點：只有 Tab 與 ↑↓ 會移動焦點；←→ pane 不攔，會切到別的 session；用 `$.ui.focus` 在關掉一列後把焦點搬到下一列，焦點會落在剛按的動作按鈕上或跳過一列；整行做成按鈕時截斷的開頭會重複出現。→ ADR 0021。
 15. Button 的 `hotkey` 只在它所在的區塊（band 或自己的 pane）有焦點時生效，輸入框打字不觸發；同一區塊兩顆同鍵時後畫的贏（依 2.1.296 型別檔 `ButtonProps.hotkey`，2026-10-13）。所以 subagent-dispatch band 的 `d`（略過）與 open-items pane 的 `d`（完成）不衝突。
 16. 2026-10-13 在 2.1.296 的 subagent-dispatch stats pane 實際看到：`Button` 裡的 `<Text wrap="truncate-end">` 在中英混合的文字上不會截斷，而是折到下一行，連帶把同一行右邊的次數擠下去；名稱照 pane 寬度先截好之後，次數仍會被擠下，名稱要再多留兩格，次數的 `Box` 固定寬度、`flexShrink={0}` 才保持一行。→ DESIGN.md「控制項」。

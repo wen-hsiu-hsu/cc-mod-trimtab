@@ -1,6 +1,5 @@
-// The notes as the built-in memory keeps them: one `pm-*.md` file per memory or rule, listed in
-// MEMORY.md; procedures, rule counts and the repository's active days live in the store. Pure
-// functions, no `$`.
+// The notes as the built-in memory keeps them: one `pm-*.md` file per memory, listed in MEMORY.md;
+// the repository's active days live in the store. Pure functions, no `$`.
 import { pick, type Lang, type Text } from './config'
 
 export const MEMORY_TYPES = ['user', 'feedback', 'project', 'reference'] as const
@@ -17,16 +16,7 @@ export const INVALIDATED_KEEP_DAYS = 90
 // This mod's lines in MEMORY.md, which the main session's own memories share (it loads 200 lines).
 export const INDEX_CAP = 60
 export const PATHS_MAX = 3
-// Sessions remembered per rule and procedure: a count is how many distinct sessions confirmed it.
-const SESSIONS_KEEP = 20
 const ACTIVE_DAYS_KEEP = 400
-
-// What the store keeps in a rule's or procedure's `project` once it is placed in the repo or declined.
-// Written in the language of the setting; read in either.
-export const inRepoMark = (lang: Lang) => pick(lang, { en: 'in ', 'zh-TW': '已在 ' })
-export const declinedMark = (lang: Lang) => pick(lang, { en: 'declined', 'zh-TW': '不放' })
-export const isInRepo = (v: string | undefined) => v !== undefined && (v.startsWith('in ') || v.startsWith('已在 '))
-export const isDeclined = (v: string | undefined) => v === 'declined' || v === '不放'
 
 // Every file this mod writes starts with this, so the index lines it owns are told apart.
 export const FILE_PREFIX = 'pm-'
@@ -38,7 +28,7 @@ export type FileRef = { path: string; anchor?: string }
 // A file found missing, or (anchor set) a file whose string is no longer in it.
 export type Gone = FileRef
 
-// Fields both a memory and a rule carry.
+// What a memory carries beyond its text.
 type Lifecycle = {
   paths: FileRef[]
   evidence: string[]
@@ -51,45 +41,22 @@ type Lifecycle = {
 
 export type Memory = Lifecycle & { file: string; type: MemoryType; title: string; how?: string; why?: string }
 
-// A rule is a feedback memory file while it is the mod's own; once written into the repo the file
-// goes and the record stays, so it is neither added again nor loaded twice.
-export type Rule = Lifecycle & {
-  file?: string
-  name: string
-  rule: string
-  applies?: string
-  count: number
-  sessions: string[]
-  project?: string
-}
+export type Notes = { memory: Memory[] }
 
-export type Procedure = { name: string; when: string; steps: string[]; count: number; sessions: string[]; evidence: string[]; project?: string }
-
-export type Notes = { memory: Memory[]; rules: Rule[]; procedures: Procedure[] }
-
-// What the store keeps per repository beside the files.
-export type RuleMeta = { name: string; count: number; sessions?: string[]; project?: string; rule?: string }
-export type PromoteAsk = { asks: number; at: number }
+// What the store keeps per repository beside the files. Older stores also hold rules, procedures and
+// asks: they are ignored.
 export type RepoStore = {
-  rules: Record<string, RuleMeta>
-  procedures: Procedure[]
-  asked: Record<string, PromoteAsk>
   // Local dates (YYYY-MM-DD) a session ran in the repository, ascending.
   activeDays: string[]
 }
-export const EMPTY_STORE: RepoStore = { rules: {}, procedures: [], asked: {}, activeDays: [] }
+export const EMPTY_STORE: RepoStore = { activeDays: [] }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 
 export function readStore(raw: unknown): RepoStore {
   const o = isRecord(raw) ? (raw as Partial<RepoStore>) : {}
 
-  return {
-    rules: isRecord(o.rules) ? o.rules : {},
-    procedures: Array.isArray(o.procedures) ? o.procedures.map(p => ({ ...p, sessions: Array.isArray(p.sessions) ? p.sessions : [] })) : [],
-    asked: isRecord(o.asked) ? o.asked : {},
-    activeDays: Array.isArray(o.activeDays) ? o.activeDays.filter((d): d is string => typeof d === 'string') : [],
-  }
+  return { activeDays: Array.isArray(o.activeDays) ? o.activeDays.filter((d): d is string => typeof d === 'string') : [] }
 }
 
 export function withActiveDay(days: readonly string[], day: string): string[] | undefined {
@@ -98,26 +65,21 @@ export function withActiveDay(days: readonly string[], day: string): string[] | 
   return [...days, day].sort().slice(-ACTIVE_DAYS_KEEP)
 }
 
-export const withSession = (sessions: readonly string[], sid: string) => [...sessions.filter(s => s !== sid), sid].slice(-SESSIONS_KEEP)
-
 // ---------- one memory file ----------
 
 // The labels of a memory file follow the language it was written in; reading takes both.
-const LABEL: Readonly<Record<'how' | 'why' | 'applies' | 'paths', Text>> = {
+const LABEL: Readonly<Record<'how' | 'why' | 'paths', Text>> = {
   how: { en: 'How', 'zh-TW': '做法' },
   why: { en: 'Why', 'zh-TW': '理由' },
-  applies: { en: 'Applies to', 'zh-TW': '適用' },
   paths: { en: 'Files', 'zh-TW': '相關檔案' },
 }
 const EVIDENCE_HEAD: Text = { en: '## Evidence', 'zh-TW': '## 根據' }
-const FIELD_LINE = /^\*\*(做法|理由|適用|相關檔案|How|Why|Applies to|Files)[：:]\*\*\s*(.*)$/
-const FIELD_KEY: Readonly<Record<string, 'how' | 'why' | 'applies' | 'paths'>> = {
+const FIELD_LINE = /^\*\*(做法|理由|相關檔案|How|Why|Files)[：:]\*\*\s*(.*)$/
+const FIELD_KEY: Readonly<Record<string, 'how' | 'why' | 'paths'>> = {
   做法: 'how',
   How: 'how',
   理由: 'why',
   Why: 'why',
-  適用: 'applies',
-  'Applies to': 'applies',
   相關檔案: 'paths',
   Files: 'paths',
 }
@@ -131,7 +93,6 @@ export type ParsedFile = {
   type?: MemoryType
   how?: string
   why?: string
-  applies?: string
   paths: FileRef[]
   invalidated?: string
   supersededBy?: string
@@ -217,32 +178,28 @@ export function describe(how?: string, why?: string, title = '') {
   return oneLine(how ?? why ?? title).slice(0, 120)
 }
 
-type FileFields = { how?: string; why?: string; applies?: string }
+export function renderMemory(m: Memory, lang: Lang = 'en') {
+  const { title: name, type, how, why } = m
 
-function renderFile(name: string, type: MemoryType, fields: FileFields, life: Lifecycle, lang: Lang) {
   return [
     '---',
     `name: ${oneLine(name)}`,
-    `description: ${describe(fields.how, fields.why, name)}`,
+    `description: ${describe(how, why, name)}`,
     `type: ${type}`,
-    ...(life.invalidated ? [`invalidated: ${life.invalidated}`] : []),
-    ...(life.supersededBy ? [`superseded_by: ${oneLine(life.supersededBy)}`] : []),
+    ...(m.invalidated ? [`invalidated: ${m.invalidated}`] : []),
+    ...(m.supersededBy ? [`superseded_by: ${oneLine(m.supersededBy)}`] : []),
     '---',
     '',
     name,
     '',
-    ...(fields.how ? [`${labelOf(lang, 'how')} ${fields.how}`] : []),
-    ...(fields.why ? [`${labelOf(lang, 'why')} ${fields.why}`] : []),
-    ...(fields.applies ? [`${labelOf(lang, 'applies')} ${fields.applies}`] : []),
-    ...(life.paths.length > 0 ? [`${labelOf(lang, 'paths')} ${life.paths.map(renderRef).join(', ')}`] : []),
-    ...(life.extra.length > 0 ? ['', ...life.extra] : []),
-    ...(life.evidence.length > 0 ? ['', pick(lang, EVIDENCE_HEAD), ...life.evidence.map(e => `- ${e}`)] : []),
+    ...(how ? [`${labelOf(lang, 'how')} ${how}`] : []),
+    ...(why ? [`${labelOf(lang, 'why')} ${why}`] : []),
+    ...(m.paths.length > 0 ? [`${labelOf(lang, 'paths')} ${m.paths.map(renderRef).join(', ')}`] : []),
+    ...(m.extra.length > 0 ? ['', ...m.extra] : []),
+    ...(m.evidence.length > 0 ? ['', pick(lang, EVIDENCE_HEAD), ...m.evidence.map(e => `- ${e}`)] : []),
     '',
   ].join('\n')
 }
-
-export const renderMemory = (m: Memory, lang: Lang = 'en') => renderFile(m.title, m.type, { how: m.how, why: m.why }, m, lang)
-export const renderRule = (r: Rule, lang: Lang = 'en') => renderFile(r.name, 'feedback', { how: r.rule, applies: r.applies }, r, lang)
 
 const lifeOf = (p: ParsedFile): Lifecycle => ({
   paths: p.paths,
@@ -252,60 +209,30 @@ const lifeOf = (p: ParsedFile): Lifecycle => ({
   extra: p.extra,
 })
 
-// The files of the memory folder, read into notes; a file the store lists as a rule is one.
-export function notesOf(files: readonly { file: string; text: string }[], store: RepoStore): Notes {
+// The files of the memory folder, read into notes. A file with no `type` is a project memory.
+export function notesOf(files: readonly { file: string; text: string }[]): Notes {
   const memory: Memory[] = []
-  const rules: Rule[] = []
-  const seen = new Set<string>()
   for (const { file, text } of files) {
     const p = parseFile(text, file)
-    const meta = store.rules[file]
-    if (meta !== undefined) {
-      seen.add(file)
-      rules.push({
-        file,
-        name: p.name || meta.name,
-        rule: p.how ?? meta.rule ?? p.description,
-        ...(p.applies ? { applies: p.applies } : {}),
-        count: meta.count,
-        sessions: meta.sessions ?? [],
-        ...(meta.project !== undefined ? { project: meta.project } : {}),
-        ...lifeOf(p),
-      })
-      continue
-    }
     if (!p.name) continue
     memory.push({ file, type: p.type ?? 'project', title: p.name, ...(p.how ? { how: p.how } : {}), ...(p.why ? { why: p.why } : {}), ...lifeOf(p) })
   }
-  // Rules already written into the repo have no file; a rule whose file someone deleted is gone.
-  for (const [key, meta] of Object.entries(store.rules)) {
-    if (!seen.has(key) && meta.project !== undefined) {
-      rules.push({ name: meta.name, rule: meta.rule ?? '', count: meta.count, sessions: meta.sessions ?? [], project: meta.project, paths: [], evidence: [], extra: [] })
-    }
-  }
 
-  return { memory, rules, procedures: store.procedures.map(p => ({ ...p, steps: [...p.steps], sessions: [...p.sessions], evidence: [...p.evidence] })) }
+  return { memory }
 }
 
 // ---------- lifecycle ----------
 
 // What the distill model works on (live) and what it never sees again (invalidated).
 export function splitLive(notes: Notes): { live: Notes; dead: Notes } {
-  return {
-    live: { memory: notes.memory.filter(m => !m.invalidated), rules: notes.rules.filter(r => !r.invalidated), procedures: notes.procedures },
-    dead: { memory: notes.memory.filter(m => m.invalidated), rules: notes.rules.filter(r => r.invalidated), procedures: [] },
-  }
+  return { live: { memory: notes.memory.filter(m => !m.invalidated) }, dead: { memory: notes.memory.filter(m => m.invalidated) } }
 }
 
 // Joins them again, dropping invalidated items past their keep: their files are then deleted.
 export function joinLive(live: Notes, dead: Notes, day: string): Notes {
   const kept = (x: { invalidated?: string }) => x.invalidated === undefined || Date.parse(day) - Date.parse(x.invalidated) <= INVALIDATED_KEEP_DAYS * 86_400_000
 
-  return {
-    memory: [...live.memory, ...dead.memory].filter(kept),
-    rules: [...live.rules, ...dead.rules].filter(kept),
-    procedures: live.procedures,
-  }
+  return { memory: [...live.memory, ...dead.memory].filter(kept) }
 }
 
 const lastSeen = (evidence: readonly string[]) =>
@@ -375,16 +302,11 @@ export function updateIndex(text: string, entries: readonly IndexEntry[]) {
 
 type Listed = IndexEntry & { seen: string }
 
-// Everything that belongs in the index: live memories not archived, live rules that have a file.
+// Everything that belongs in the index: live memories not archived.
 export function listed(notes: Notes, activeDays: readonly string[]): Listed[] {
-  return [
-    ...notes.memory
-      .filter(m => !m.invalidated && !isArchived(m, activeDays))
-      .map(m => ({ file: m.file, title: m.title, hook: describe(m.how, m.why, m.title), seen: lastSeen(m.evidence) ?? '' })),
-    ...notes.rules
-      .filter((r): r is Rule & { file: string } => r.file !== undefined && !r.invalidated)
-      .map(r => ({ file: r.file, title: r.name, hook: describe(r.rule), seen: lastSeen(r.evidence) ?? '' })),
-  ]
+  return notes.memory
+    .filter(m => !m.invalidated && !isArchived(m, activeDays))
+    .map(m => ({ file: m.file, title: m.title, hook: describe(m.how, m.why, m.title), seen: lastSeen(m.evidence) ?? '' }))
 }
 
 // The index lines, held to the cap: past it, the longest unconfirmed leave (their files stay).
@@ -396,17 +318,6 @@ export function indexEntries(notes: Notes, activeDays: readonly string[], cap = 
   return all.filter(e => keep.has(e.file)).map(({ file, title, hook }) => ({ file, title, hook }))
 }
 
-// The store's part of the notes: rule counts, procedures, asks and active days.
-export function storeOf(notes: Notes, asked: Record<string, PromoteAsk>, activeDays: string[]): RepoStore {
-  const rules: Record<string, RuleMeta> = {}
-  for (const r of notes.rules) {
-    const key = r.file ?? `project:${r.name}`
-    rules[key] = { name: r.name, count: r.count, sessions: r.sessions, ...(r.project !== undefined ? { project: r.project, rule: r.rule } : {}) }
-  }
-
-  return { rules, procedures: notes.procedures, asked, activeDays }
-}
-
 // ---------- /project-memory list ----------
 
 // The sessions an evidence line's stamp names (`YYYY-MM-DD <sid>`); a memory keeps EVIDENCE_KEEP of them.
@@ -415,10 +326,9 @@ const sessionsOf = (evidence: readonly string[]) =>
 
 type ListItem = { type: string; title: string; sessions: number; seen: string; status: string[]; isDead: boolean }
 
-// One plain line per memory and rule that has a file: type, title, sessions confirmed in, last
-// confirmed, and where it stands. gone: a file's refs no longer found. promoteMin:
-// the sessions a rule needs before it is asked into CLAUDE.md.
-export function listLines(notes: Notes, activeDays: readonly string[], gone: ReadonlyMap<string, Gone[]>, promoteMin: number, lang: Lang, cap = INDEX_CAP): string[] {
+// One plain line per memory: type, title, sessions confirmed in, last confirmed, and where it
+// stands. gone: a file's refs no longer found.
+export function listLines(notes: Notes, activeDays: readonly string[], gone: ReadonlyMap<string, Gone[]>, lang: Lang, cap = INDEX_CAP): string[] {
   const t = (en: string, zh: string) => pick(lang, { en, 'zh-TW': zh })
   const inIndex = new Set(indexEntries(notes, activeDays, cap).map(e => e.file))
   const statusOf = (file: string, x: { invalidated?: string }, archived: boolean) => {
@@ -429,26 +339,16 @@ export function listLines(notes: Notes, activeDays: readonly string[], gone: Rea
 
     return status
   }
-  const items: ListItem[] = [
-    ...notes.memory.map(m => ({
+  const items: ListItem[] = notes.memory
+    .map(m => ({
       type: m.type,
       title: m.title,
       sessions: sessionsOf(m.evidence),
       seen: lastSeen(m.evidence) ?? '',
       status: statusOf(m.file, m, isArchived(m, activeDays)),
       isDead: m.invalidated !== undefined,
-    })),
-    ...notes.rules
-      .filter((r): r is Rule & { file: string } => r.file !== undefined)
-      .map(r => ({
-        type: t('rule', '規則'),
-        title: r.name,
-        sessions: r.count,
-        seen: lastSeen(r.evidence) ?? '',
-        status: [...statusOf(r.file, r, false), ...(!r.invalidated && r.project === undefined && r.count >= promoteMin ? [t('waiting to go into CLAUDE.md', '等待寫進 CLAUDE.md')] : [])],
-        isDead: r.invalidated !== undefined,
-      })),
-  ].sort((a, b) => Number(a.isDead) - Number(b.isDead) || b.seen.localeCompare(a.seen))
+    }))
+    .sort((a, b) => Number(a.isDead) - Number(b.isDead) || b.seen.localeCompare(a.seen))
   if (items.length === 0) return [t('No memories yet.', '還沒有記憶。')]
   const sep = lang === 'zh-TW' ? '、' : '; '
 

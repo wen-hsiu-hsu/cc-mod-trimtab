@@ -1,7 +1,7 @@
 {
   "name": "project-memory",
-  "version": "0.2.1",
-  "description": "Distills the conversation in the background into project memory (the built-in memory) and a progress file; a rule confirmed in several sessions is proposed to you before it goes into CLAUDE.md, and a procedure becomes a project skill",
+  "version": "0.3.0",
+  "description": "Distills the conversation in the background into project memory (the built-in memory) and a progress file; reads the built-in memory's own files so nothing is recorded twice",
   "author": {
     "name": "wen-hsiu hsu"
   },
@@ -12,7 +12,7 @@
     "distill": {
       "type": "boolean",
       "title": "Automatic distill",
-      "description": "Every so many messages, after idling for a while, or at /clear, Sonnet distills the new conversation into memories, rules and procedures and updates the progress file. Off by default; turn it on for a while with /project-memory on; /project-memory run still distills by hand when it is off.",
+      "description": "Every so many messages, after idling for a while, or at /clear, Sonnet distills the new conversation into memories and updates the progress file. Off by default; turn it on for a while with /project-memory on; /project-memory run still distills by hand when it is off.",
       "default": false
     },
     "distill_every": {
@@ -46,12 +46,6 @@
       "default": 80,
       "min": 0,
       "max": 100
-    },
-    "promote": {
-      "type": "boolean",
-      "title": "Ask Claude to put it in the repo",
-      "description": "For rules and procedures confirmed in 3 sessions, tell Claude in the first message of each session: a rule is proposed to you before it goes into CLAUDE.md, a procedure becomes a project skill (neither is committed).",
-      "default": true
     }
   }
 }

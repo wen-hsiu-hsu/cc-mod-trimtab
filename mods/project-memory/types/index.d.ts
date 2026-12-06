@@ -5,7 +5,6 @@ declare module 'claude-code' {
   interface PluginState {
     'project-memory': {
       pending: PendingChanges | null
-      promoted: boolean
       // When each feature switched on by `/project-memory on` goes back.
       onUntil: Record<string, number>
       now: number

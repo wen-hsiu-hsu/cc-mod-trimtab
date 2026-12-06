@@ -5,6 +5,21 @@ Repository releases are tagged `vX.Y.Z` and list the mod versions they ship.
 
 ## [Unreleased]
 
+- `project-memory` 0.3.0:
+  - Added: distill also reads the other `.md` files of the memory folder (the
+    ones Claude Code's own memory writes) and does not record what they
+    already say; a `pm-` memory that says the same is marked invalid. Those
+    files are never edited or deleted.
+  - Added: new memories must carry a one-line reason why the repo cannot show
+    it (`not_in_repo`); the prompt no longer accepts what code, config, hooks
+    or CI already show. An add without the reason is dropped.
+  - Fixed: files rewritten by the built-in memory (`type` under `metadata:`, an
+    empty `name`) are read with the right type and managed again.
+  - Removed: rules, procedures and their promotion into CLAUDE.md and project
+    skills. The `mark_in_project` tool is gone and no notice is attached to
+    the first prompt of a session. A `promote` key left in your settings does
+    nothing and can be deleted. Existing `pm-rule-*.md` files stay and are
+    read as ordinary memories. See ADR 0034.
 - `open-items` 0.7.0:
   - Removed: automatic deferral of unchosen options, with its toast, the
     `[Undo deferral]` button (`u`) and `/open-items undo`. Items already stored

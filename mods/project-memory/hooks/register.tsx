@@ -4,15 +4,13 @@ import type { EngineInterface, PluginOptions, Register, Timer } from 'claude-cod
 import { configCommand, firstUse, LANGUAGE, loadConfig, nextExpiry, onLine, pick, resolve, type ConfigIO, type Lang, type Resolved, type Specs } from './config'
 import { MERGE_OPS, applyActions, changesNote, distillPrompt, latestProgress, mergePrompt, parseActions } from './distill'
 import type { External, Rejected } from './distill'
-import { FILE_PREFIX, INDEX_CAP, INDEX_FILE, indexEntries, joinLive, listLines, listed, notesOf, parseFile, readStore, renderMemory, renderRule, splitLive, storeOf, updateIndex, withActiveDay } from './notes'
+import { FILE_PREFIX, INDEX_CAP, INDEX_FILE, indexEntries, joinLive, listLines, listed, notesOf, parseFile, readStore, renderMemory, splitLive, updateIndex, withActiveDay } from './notes'
 import type { Gone, Notes, RepoStore } from './notes'
 import { PROGRESS_FILE, progressForPrompt, renderProgress, withExclude } from './progress'
-import { PROMOTE_DESCRIPTION, PROMOTE_MIN_COUNT, PROMOTE_SCHEMA, PROMOTE_TOOL, applyPlaced, markAsked, promoteItems, promoteReport, promoteText, readReport } from './promote'
 import { lastAnchor, transcriptOf, userTextOf } from './transcript'
 import type { Row } from './transcript'
 
 const COMMAND = 'project-memory'
-const TOOL = 'mcp__project-memory__mark_in_project'
 const NOTES_MODEL = 'sonnet'
 const DISTILL_MAX_TOKENS = 4000
 const DISTILL_TIMEOUT_MS = 3 * 60_000
@@ -20,14 +18,13 @@ const DISTILL_TIMEOUT_MS = 3 * 60_000
 const END_MIN_TURNS = 5
 
 const pending = atom({ plugin: 'project-memory', key: 'pending' } as const, null)
-const promoted = atom({ plugin: 'project-memory', key: 'promoted' } as const, false)
 const onUntil = atom({ plugin: 'project-memory', key: 'onUntil' } as const, {})
 const now = atom({ plugin: 'project-memory', key: 'now' } as const, 0)
 
 // Redraws the time left of a feature switched on for a while.
 const TICK_MS = 30_000
 
-type Config = { isDistillOn: boolean; every: number; minTokens: number; idleMs: number; maxRate: number; isPromoteOn: boolean; lang: Lang }
+type Config = { isDistillOn: boolean; every: number; minTokens: number; idleMs: number; maxRate: number; lang: Lang }
 type Last = { at: number; why: string; changes: string[]; rejected: Rejected; error?: string }
 // An automatic distill left out because the account's usage was high: not a failure.
 type Skipped = { at: number; why: string; kind: string; percent: number; max: number }
@@ -46,7 +43,6 @@ export function configOf(options: Record<string, unknown>): Config {
     // 0: no distill on idling.
     idleMs: clamp(options.idle_minutes, 10, 0, 120) * 60_000,
     maxRate: clamp(options.max_rate_used, 80, 0, 100),
-    isPromoteOn: options.promote !== false,
     lang: options.language === 'zh-TW' ? 'zh-TW' : 'en',
   }
 }
@@ -162,7 +158,7 @@ async function externalMemories($: EngineInterface, dir: string): Promise<Extern
   return found
 }
 
-// Each memory and rule file's refs no longer found: the file gone, or its anchor no longer in it.
+// Each memory file's refs no longer found: the file gone, or its anchor no longer in it.
 // A file that cannot be read counts as found.
 async function gonePaths($: EngineInterface, notes: Notes, root: string): Promise<Map<string, Gone[]>> {
   const gone = new Map<string, Gone[]>()
@@ -172,8 +168,8 @@ async function gonePaths($: EngineInterface, notes: Notes, root: string): Promis
 
     return texts.get(path)!
   }
-  for (const item of [...notes.memory, ...notes.rules]) {
-    if (item.file === undefined || item.paths.length === 0) continue
+  for (const item of notes.memory) {
+    if (item.paths.length === 0) continue
     const missing: Gone[] = []
     for (const p of item.paths) {
       if (!(await $.fs.exists(`${root}/${p.path}`).catch(() => true))) {
@@ -191,21 +187,14 @@ async function gonePaths($: EngineInterface, notes: Notes, root: string): Promis
 }
 
 // Writes what changed: each changed file, files no longer in the notes deleted, this mod's lines of
-// MEMORY.md, the store. The asks and active days are read again unless given: a prompt may have
-// recorded one while the distill ran.
-async function saveNotes($: EngineInterface, lang: Lang, dir: string, before: readonly { file: string; text: string }[], notes: Notes, asked?: RepoStore['asked']): Promise<void> {
+// MEMORY.md.
+async function saveNotes($: EngineInterface, lang: Lang, dir: string, before: readonly { file: string; text: string }[], notes: Notes): Promise<void> {
   const old = new Map(before.map(f => [f.file, f.text]))
   const kept = new Set<string>()
   for (const m of notes.memory) {
     kept.add(m.file)
     const text = renderMemory(m, lang)
     if (old.get(m.file) !== text) await $.fs.write(`${dir}/${m.file}`, text)
-  }
-  for (const r of notes.rules) {
-    if (r.file === undefined) continue
-    kept.add(r.file)
-    const text = renderRule(r, lang)
-    if (old.get(r.file) !== text) await $.fs.write(`${dir}/${r.file}`, text)
   }
   for (const file of old.keys()) {
     if (!kept.has(file)) await $.process.run(['rm', '-f', `${dir}/${file}`], { timeoutMs: 5000 })
@@ -215,7 +204,6 @@ async function saveNotes($: EngineInterface, lang: Lang, dir: string, before: re
   const index = await readText($, indexPath)
   const next = updateIndex(index, indexEntries(notes, store.activeDays))
   if (next !== index) await $.fs.write(indexPath, next)
-  await $.store.set(await repoKey($), storeOf(notes, asked ?? store.asked, store.activeDays))
 }
 
 // `.claude/progress.md` in the repository, kept out of git through `.git/info/exclude`.
@@ -290,7 +278,7 @@ async function distill($: EngineInterface, lang: Lang, why: string, snap?: Snaps
     const root = await workspace($)
     const files = await ownFiles($, dir)
     const store = await loadStore($)
-    const { live, dead } = splitLive(notesOf(files, store))
+    const { live, dead } = splitLive(notesOf(files))
     const day = localStamp(started).slice(0, 10)
     const r = await ask(
       $,
@@ -433,7 +421,7 @@ async function statusText($: EngineInterface, config: Config): Promise<string> {
   const since = (await $.session.turns()) - (mark?.turn ?? 0)
   const store = await loadStore($)
   const dir = await memoryDir($)
-  const notes = notesOf(await ownFiles($, dir), store)
+  const notes = notesOf(await ownFiles($, dir))
   const { live, dead } = splitLive(notes)
 
   const idleText = config.idleMs > 0 ? pick(lang, { en: `idle for ${config.idleMs / 60_000} minutes or `, 'zh-TW': `閒置 ${config.idleMs / 60_000} 分鐘或 `}) : ''
@@ -442,8 +430,8 @@ async function statusText($: EngineInterface, config: Config): Promise<string> {
     'zh-TW': `開（每 ${config.every} 則且 context ${config.minTokens / 1000}k 以上；${idleText}/clear 時有 ${END_MIN_TURNS} 則以上；距上次 ${since} 則）`,
   })
   const counts = pick(lang, {
-    en: `${live.memory.length} memories, ${live.rules.filter(r => r.file !== undefined).length} rules, ${notes.procedures.length} procedures, ${dead.memory.length + dead.rules.length} invalidated; MEMORY.md lists ${Math.min(INDEX_CAP, listed(notes, store.activeDays).length)}/${INDEX_CAP} (${dir})`,
-    'zh-TW': `記憶 ${live.memory.length} 條、規則 ${live.rules.filter(r => r.file !== undefined).length} 條、流程 ${notes.procedures.length} 個、失效 ${dead.memory.length + dead.rules.length} 條；MEMORY.md 列出 ${Math.min(INDEX_CAP, listed(notes, store.activeDays).length)}／${INDEX_CAP} 條（${dir}）`,
+    en: `${live.memory.length} memories, ${dead.memory.length} invalidated; MEMORY.md lists ${Math.min(INDEX_CAP, listed(notes, store.activeDays).length)}/${INDEX_CAP} (${dir})`,
+    'zh-TW': `記憶 ${live.memory.length} 條、失效 ${dead.memory.length} 條；MEMORY.md 列出 ${Math.min(INDEX_CAP, listed(notes, store.activeDays).length)}／${INDEX_CAP} 條（${dir}）`,
   })
 
   return [
@@ -518,16 +506,6 @@ export const SPECS: Specs = {
       'zh-TW': '5 小時或 7 天額度用量超過這個百分比時，跳過自動整理（run 不受限）',
     },
   },
-  promote: {
-    category: 'plain',
-    type: 'boolean',
-    default: true,
-    repo: 'any',
-    description: {
-      en: 'A rule confirmed in 3 sessions is proposed to you before it goes into CLAUDE.md; a procedure becomes a project skill',
-      'zh-TW': '被 3 個 session 證實的規則先問你再寫進 CLAUDE.md，流程做成專案 skill',
-    },
-  },
   language: LANGUAGE,
 }
 
@@ -554,14 +532,14 @@ function configIO($: EngineInterface): ConfigIO {
 }
 // --- end configIO ---
 
-// Every memory and rule of this repository, one line each; no model call.
+// Every memory of this repository, one line each; no model call.
 async function listText($: EngineInterface, lang: Lang): Promise<string> {
   const dir = await memoryDir($)
   const store = await loadStore($)
-  const notes = notesOf(await ownFiles($, dir), store)
-  const lines = listLines(notes, store.activeDays, await gonePaths($, splitLive(notes).live, await workspace($)), PROMOTE_MIN_COUNT, lang)
+  const notes = notesOf(await ownFiles($, dir))
+  const lines = listLines(notes, store.activeDays, await gonePaths($, splitLive(notes).live, await workspace($)), lang)
 
-  return [pick(lang, { en: `Memories and rules in ${dir}:`, 'zh-TW': `${dir} 的記憶與規則：` }), ...lines.map(l => `- ${l}`)].join('\n')
+  return [pick(lang, { en: `Memories in ${dir}:`, 'zh-TW': `${dir} 的記憶：` }), ...lines.map(l => `- ${l}`)].join('\n')
 }
 
 function usage(lang: Lang): string {
@@ -602,9 +580,6 @@ export const register: Register = (on, options) => {
     } catch (error) {
       $.ui.log(`session.start: /${COMMAND} not registered: ${String(error)}`, { to: 'debug' })
       $.ui.toast(pick(config.lang, { en: `${COMMAND}: /${COMMAND} was not registered (${String(error)})`, 'zh-TW': `${COMMAND}：/${COMMAND} 指令沒有註冊成功（${String(error)}）` }))
-    }
-    if (config.isPromoteOn) {
-      await $.tool.register({ name: PROMOTE_TOOL, description: PROMOTE_DESCRIPTION, inputSchema: PROMOTE_SCHEMA })
     }
     await noteActiveDay($).catch(() => undefined)
 
@@ -672,8 +647,7 @@ export const register: Register = (on, options) => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // The person's next prompt carries the latest changes, and once per session the rules and
-  // procedures due to go into the repository. State changes only once the prompt went in.
+  // The person's next prompt carries the latest changes. State changes only once the prompt went in.
   on('prompt.submit', async ($, e, next) => {
     if (e.origin.kind !== 'composer' && e.origin.kind !== 'bridge') return next(e)
     idle?.cancel()
@@ -681,22 +655,10 @@ export const register: Register = (on, options) => {
     const context: string[] = []
     const queued = await read($, pending)
     if (queued !== null && queued.changes.length > 0) context.push(changesNote(queued.changes, queued.dir))
-    const now = await $.clock.now()
-    let due: ReturnType<typeof promoteItems> = []
-    if (config.isPromoteOn && !(await read($, promoted))) {
-      const store = await loadStore($)
-      due = promoteItems(notesOf(await ownFiles($, await memoryDir($)), store), store.asked, now)
-      if (due.length > 0) context.push(promoteText(due, TOOL, config.lang))
-    }
     const submitted = await (context.length === 0 ? next(e) : next({ ...e, context: [...(e.context ?? []), ...context] }))
     if (submitted.drop !== undefined) return submitted
     try {
       if (queued !== null) await update($, pending, () => null)
-      if (config.isPromoteOn) await update($, promoted, () => true)
-      if (due.length > 0) {
-        const fresh = await loadStore($)
-        await $.store.set(await repoKey($), { ...fresh, asked: markAsked(fresh.asked, due, now) })
-      }
       await noteActiveDay($)
     } catch (error) {
       $.ui.log(`project-memory: prompt.submit after next: ${String(error)}`, { to: 'debug' })
@@ -723,21 +685,4 @@ export const register: Register = (on, options) => {
       </Box>
     )
   })
-
-  // Claude reports where it put a rule or procedure: record it, and drop the rule's own memory file.
-  on('tool.call', { tool: TOOL }, async ($, e) => {
-    const input = e as unknown as { items?: unknown }
-    const dir = await memoryDir($)
-    const files = await ownFiles($, dir)
-    const store = await loadStore($)
-    const notes = notesOf(files, store)
-    const { placed, failed } = readReport(input.items, notes, config.lang)
-    if (placed.length > 0) {
-      const asked = { ...store.asked }
-      for (const p of placed) delete asked[`${p.kind === 'rule' ? 'r' : 'p'}:${p.name}`]
-      await saveNotes($, config.lang, dir, files, applyPlaced(notes, placed), asked)
-    }
-
-    return { result: promoteReport(placed, failed) }
-  }).catch(($, e, next) => next(e))
 }

@@ -2,18 +2,15 @@ import type { On } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { ACTIONS_END, ACTIONS_START, MERGE_OPS, applyActions, distillPrompt, parseActions } from './distill'
-import { INDEX_CAP, fileNameFor, indexEntries, isArchived, joinLive, listLines, notesOf, parseFile, readStore, renderMemory, renderRule, splitLive, storeOf, updateIndex, withActiveDay } from './notes'
-import type { Memory, Notes, Procedure, Rule } from './notes'
+import { INDEX_CAP, fileNameFor, indexEntries, isArchived, joinLive, listLines, notesOf, parseFile, readStore, renderMemory, splitLive, updateIndex, withActiveDay } from './notes'
+import type { Memory, Notes } from './notes'
 import { renderProgress, withExclude, type Progress } from './progress'
-import { applyPlaced, markAsked, promoteItems, promoteText, readReport } from './promote'
 import { TAG, transcriptOf, userTextOf } from './transcript'
 import type { Row } from './transcript'
 
 const actions = (...lines: object[]) => [ACTIONS_START, ...lines.map(l => JSON.stringify(l)), ACTIONS_END].join('\n')
-const EMPTY: Notes = { memory: [], rules: [], procedures: [] }
+const EMPTY: Notes = { memory: [] }
 const mem = (over: Partial<Memory> = {}): Memory => ({ file: 'pm-project-a.md', type: 'project', title: '部署要先跑 migration', paths: [], evidence: ['2026-10-01｜x'], extra: [], ...over })
-const rule = (over: Partial<Rule> = {}): Rule => ({ file: 'pm-rule-r.md', name: '規則一', rule: 'r', count: 2, sessions: ['s0', 's9'], paths: [], evidence: [], extra: [], ...over })
-const proc = (over: Partial<Procedure> = {}): Procedure => ({ name: '發版', when: '要發版時', steps: ['a', 'b', 'c'], count: 3, sessions: [], evidence: [], ...over })
 // Active days: one per calendar day from the first, n of them.
 const days = (from: string, n: number) => Array.from({ length: n }, (_, i) => new Date(Date.parse(from) + i * 86_400_000).toISOString().slice(0, 10))
 
@@ -47,7 +44,7 @@ describe('memory files', () => {
     expect(parseFile(blank, 'pm-reference-x.md')).toMatchObject({ name: '看板在 Linear', type: 'reference', extra: ['內文'] })
     expect(parseFile('---\nname:\ndescription: d\n---\n\n內文\n', 'pm-reference-x.md').name).toBe('pm-reference-x')
     // Such a file is managed again, with the type it says.
-    const notes = notesOf([{ file: 'pm-feedback-a.md', text: nested }, { file: 'pm-reference-b.md', text: blank }], readStore(undefined))
+    const notes = notesOf([{ file: 'pm-feedback-a.md', text: nested }, { file: 'pm-reference-b.md', text: blank }])
     expect(notes.memory.map(m => [m.title, m.type])).toEqual([['use-bun', 'feedback'], ['看板在 Linear', 'reference']])
     expect(parseFile(renderMemory(notes.memory[1]!), 'x.md').extra).toEqual(['內文'])
   })
@@ -57,25 +54,14 @@ describe('memory files', () => {
     expect(p).toMatchObject({ invalidated: '2026-10-09', supersededBy: '部署改用 deploy.sh' })
   })
 
-  test('a file the store lists is a rule; a placed rule without a file stays known', () => {
-    const r = rule({ name: '測試用 test:brief', rule: '跑 npm run test:brief', file: 'pm-rule-x.md' })
-    const store = readStore({
-      rules: { 'pm-rule-x.md': { name: r.name, count: 2, sessions: ['s0', 's9'] }, 'project:舊規則': { name: '舊規則', count: 4, sessions: [], project: '已在 CLAUDE.md', rule: 'r' } },
-    })
-    const notes = notesOf([{ file: 'pm-rule-x.md', text: renderRule(r) }, { file: 'pm-project-a.md', text: renderMemory(mem()) }], store)
-    expect(notes.rules.map(x => [x.name, x.count, x.file, x.project])).toEqual([
-      [r.name, 2, 'pm-rule-x.md', undefined],
-      ['舊規則', 4, undefined, '已在 CLAUDE.md'],
-    ])
-    expect(notes.memory.map(m => m.title)).toEqual(['部署要先跑 migration'])
-    expect(storeOf(notes, {}, []).rules).toEqual(store.rules)
-  })
-
-  test('reads a store written before sessions and active days were kept', () => {
-    const store = readStore({ rules: { 'pm-rule-x.md': { name: 'x', count: 3 } }, procedures: [{ name: 'p', when: 'w', steps: ['a', 'b'], count: 2, evidence: [] }] })
-    expect(store.activeDays).toEqual([])
-    expect(store.procedures[0]?.sessions).toEqual([])
-    expect(notesOf([{ file: 'pm-rule-x.md', text: renderRule(rule({ file: 'pm-rule-x.md' })) }], store).rules[0]?.sessions).toEqual([])
+  test('a pm-rule file of an older version is an ordinary memory; the old store data is ignored', () => {
+    const text = '---\nname: 測試用 test:brief\ndescription: 跑 npm run test:brief\ntype: feedback\n---\n\n測試用 test:brief\n\n**做法：** 跑 npm run test:brief\n**適用：** 改程式時\n\n## 根據\n- 2026-10-01 s1｜x\n'
+    const { memory } = notesOf([{ file: 'pm-rule-x.md', text }, { file: 'pm-project-a.md', text: renderMemory(mem()) }])
+    expect(memory.map(m => [m.title, m.type, m.how])).toEqual([['測試用 test:brief', 'feedback', '跑 npm run test:brief'], ['部署要先跑 migration', 'project', undefined]])
+    // A line the mod no longer writes is kept as it is.
+    expect(memory[0]?.extra).toEqual(['**適用：** 改程式時'])
+    expect(readStore({ rules: { 'pm-rule-x.md': { name: 'x', count: 3 } }, procedures: [{ name: 'p' }], asked: { 'r:x': { asks: 1, at: 0 } }, activeDays: ['2026-10-01', 5] })).toEqual({ activeDays: ['2026-10-01'] })
+    expect(readStore('junk')).toEqual({ activeDays: [] })
   })
 
   test('names files by type, ASCII words of the title and a hash, never reusing one', () => {
@@ -131,7 +117,7 @@ describe('MEMORY.md', () => {
 })
 
 describe('/project-memory list', () => {
-  test('one line per memory and rule: type, title, sessions, last confirmed, where it stands', () => {
+  test('one line per memory: type, title, sessions, last confirmed, where it stands', () => {
     const notes: Notes = {
       memory: [
         mem({ file: 'pm-1.md', title: '列著的', evidence: ['2026-10-03 aaaaaaaa｜x', '2026-10-05 bbbbbbbb｜y', '2026-10-06 aaaaaaaa｜z'] }),
@@ -139,19 +125,16 @@ describe('/project-memory list', () => {
         mem({ file: 'pm-3.md', title: '失效的', invalidated: '2026-10-07', evidence: ['2026-10-09 dddddddd｜x'] }),
         mem({ file: 'pm-4.md', type: 'feedback', title: '檔案不見的', paths: [{ path: 'a.ts' }], evidence: ['2026-10-02 eeeeeeee｜x'] }),
       ],
-      rules: [rule({ file: 'pm-rule-r.md', count: 3, evidence: ['2026-10-04 s1｜x'] }), rule({ file: undefined, name: '已放進 repo', project: '已在 CLAUDE.md' })],
-      procedures: [],
     }
-    const lines = listLines(notes, days('2026-09-02', 31), new Map([['pm-4.md', [{ path: 'a.ts' }]]]), 3, 'zh-TW')
+    const lines = listLines(notes, days('2026-09-02', 31), new Map([['pm-4.md', [{ path: 'a.ts' }]]]), 'zh-TW')
     expect(lines).toEqual([
       '[project] 列著的 · 2 個 session · 2026-10-06 · 列在目錄',
-      '[規則] 規則一 · 3 個 session · 2026-10-04 · 列在目錄、等待寫進 CLAUDE.md',
       '[feedback] 檔案不見的 · 1 個 session · 2026-10-02 · 列在目錄、a.ts 不存在',
       '[project] 過期的 · 1 個 session · 2026-09-01 · 已過期',
       '[project] 失效的 · 1 個 session · 2026-10-09 · 失效 2026-10-07',
     ])
-    expect(listLines(notes, [], new Map(), 3, 'en', 1)[1]).toBe('[rule] 規則一 · 3 session(s) · 2026-10-04 · not listed (over 1); waiting to go into CLAUDE.md')
-    expect(listLines(EMPTY, [], new Map(), 3, 'en')).toEqual(['No memories yet.'])
+    expect(listLines(notes, [], new Map([['pm-4.md', [{ path: 'a.ts' }]]]), 'en', 1)[1]).toBe('[feedback] 檔案不見的 · 1 session(s) · 2026-10-02 · not listed (over 1); a.ts is gone')
+    expect(listLines(EMPTY, [], new Map(), 'en')).toEqual(['No memories yet.'])
   })
 })
 
@@ -227,17 +210,6 @@ describe('distill actions', () => {
     expect(changes).toContain('記憶失效：部署要先跑 migration')
   })
 
-  test('counts a rule or procedure once per session', () => {
-    const notes: Notes = { memory: [], rules: [rule()], procedures: [proc({ count: 1, sessions: ['s1'] })] }
-    const confirm = parseActions(actions({ op: 'confirm_rule', id: 'R1', evidence: '又證實' }, { op: 'confirm_procedure', id: 'P1', evidence: '又做一次' }), notes).actions
-    const same = applyActions(confirm, notes, '2026-10-09', 's9', new Set(), 'zh-TW')
-    expect(same.notes.rules[0]?.count).toBe(2)
-    expect(same.changes[0]).toBe('證實規則：規則一（同一個 session，不加次數）')
-    const other = applyActions(confirm, notes, '2026-10-09', 's2', new Set())
-    expect([other.notes.rules[0]?.count, other.notes.procedures[0]?.count]).toEqual([3, 2])
-    expect(other.notes.rules[0]?.sessions).toEqual(['s0', 's9', 's2'])
-  })
-
   test('shows the model which related files are gone', () => {
     const live: Notes = { ...EMPTY, memory: [mem({ paths: [{ path: 'db/migrate.ts' }, { path: 'README.md' }] })] }
     const prompt = distillPrompt(undefined, live, [], '(none)', new Map([['pm-project-a.md', [{ path: 'db/migrate.ts' }]]]))
@@ -258,45 +230,6 @@ describe('distill actions', () => {
     )
     expect(list.map(a => a.op)).toEqual(['delete_memory'])
     expect(rejected.count).toBe(1)
-  })
-})
-
-describe('promotion', () => {
-  const notes: Notes = { memory: [], rules: [rule({ count: 3 })], procedures: [proc()] }
-
-  test('asks for what three sessions confirmed, twice at most, hours apart', () => {
-    const now = 1_000_000_000
-    const due = promoteItems(notes, {}, now)
-    expect(due.map(d => d.key)).toEqual(['r:規則一', 'p:發版'])
-    const asked = markAsked({}, due, now)
-    expect(promoteItems(notes, asked, now + 60_000)).toEqual([])
-    expect(promoteItems(notes, asked, now + 7 * 3_600_000).length).toBe(2)
-    expect(promoteItems(notes, markAsked(asked, due, now), now + 99 * 3_600_000)).toEqual([])
-    expect(promoteItems({ ...notes, rules: [rule({ count: 3, invalidated: '2026-10-01' })] }, {}, now).map(d => d.key)).toEqual(['p:發版'])
-  })
-
-  test('proposes rules for CLAUDE.md and waits for a yes', () => {
-    const text = promoteText(promoteItems(notes, {}, 0), 'tool')
-    expect(text).toContain('do not edit it directly')
-    expect(text).toContain('Write it only after the user agrees')
-    expect(text).toContain('.claude/skills/')
-    expect(text).toContain('Write in English.')
-    expect(promoteText(promoteItems(notes, {}, 0), 'tool', 'zh-TW')).toContain('Write in Traditional Chinese (zh-TW).')
-  })
-
-  test('a placed rule loses its file; a declined one stays a memory', () => {
-    const { placed, failed } = readReport([{ rule: '規則一', where: 'CLAUDE.md' }, { procedure: '發版', declined: true }, { rule: '沒有', where: 'x' }], notes, 'zh-TW')
-    expect(failed).toEqual(['rule "沒有": not in the notes'])
-    const out = applyPlaced(notes, placed)
-    expect(out.rules[0]).toMatchObject({ project: '已在 CLAUDE.md' })
-    expect(out.rules[0]?.file).toBeUndefined()
-    expect(out.procedures[0]?.project).toBe('不放')
-    expect(applyPlaced(notes, [{ kind: 'rule', name: '規則一', value: '不放' }]).rules[0]?.file).toBe('pm-rule-r.md')
-    // In English the marks are English; both languages are read.
-    const en = readReport([{ rule: '規則一', where: 'CLAUDE.md' }, { procedure: '發版', declined: true }], notes)
-    expect(en.placed.map(p => p.value)).toEqual(['in CLAUDE.md', 'declined'])
-    expect(applyPlaced(notes, en.placed).procedures[0]?.project).toBe('declined')
-    expect(applyPlaced(notes, [{ kind: 'rule', name: '規則一', value: 'declined' }]).rules[0]?.file).toBe('pm-rule-r.md')
   })
 })
 
@@ -338,6 +271,7 @@ function engine(on: On, replies: (string | null)[], stored: Record<string, unkno
     ['/home/u/.claude/cc-mod-trimtab.json', userFile],
   ])
   const toasts: string[] = []
+  const tools: string[] = []
   const prompts: { system: string; prompt: string }[] = []
   const state = { turns: 0, tokens: 50_000, sid: 's1', rateLimits: [] as { kind: string; percentUsed: number }[] }
   const clock = mock.clock(on)
@@ -357,7 +291,7 @@ function engine(on: On, replies: (string | null)[], stored: Record<string, unkno
     ],
   }))
   on('command.register', ($, e) => ({ value: { command: e.name } }))
-  on('tool.register', ($, e) => ({ value: { tool: `mcp__project-memory__${e.name}` } }) as never)
+  on('tool.register', ($, e) => (tools.push(e.name), { value: { tool: `mcp__project-memory__${e.name}` } }) as never)
   on('turn.complete', ($, e) => ({ text: e.answer }) as never)
   on('prompt.submit', ($, e) => ({ text: e.text, context: e.context }) as never)
   on('ui.toast', ($, e) => (toasts.push(e.text), { value: undefined }))
@@ -394,14 +328,14 @@ function engine(on: On, replies: (string | null)[], stored: Record<string, unkno
     return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
 
-  return { files, toasts, prompts, state, clock }
+  return { files, toasts, tools, prompts, state, clock }
 }
 
 const answered = { answer: 'ok', reason: 'answer', durationMs: 1, isAborted: false, turnId: 't' } as never
 const typed = (text: string) => ({ text, origin: { kind: 'composer' } }) as never
 const START = { cwd: '/repo', surface: 'terminal', isInteractive: true } as const
 const REPLY = actions(
-  { op: 'add_rule', name: 'commit 前先跑 lint', rule: '每次 commit 前執行 npm run lint', applies: 'commit 前', not_applies: '只改文件', evidence: '使用者要求' },
+  { op: 'add_memory', type: 'feedback', title: 'commit 前先跑 lint', how: '每次 commit 前執行 npm run lint', not_in_repo: '只有使用者說過', evidence: '使用者要求', quote: 'commit 前都要先跑 lint' },
   { op: 'set_progress', task: '加上 lint 檢查', state: 'in_progress', next: '跑一次 lint', files: ['package.json'] },
 )
 
@@ -419,9 +353,9 @@ test('distills every N prompts into memory files, MEMORY.md and the progress fil
   expect(world.prompts.length).toBe(1)
   expect(world.prompts[0]?.prompt).toContain('以後 commit 前都要先跑 lint')
 
-  const file = [...world.files.keys()].find(p => /\/pm-rule-.*\.md$/.test(p))
+  const file = [...world.files.keys()].find(p => /\/pm-feedback-.*\.md$/.test(p))
   expect(world.files.get(file!)).toContain('**做法：** 每次 commit 前執行 npm run lint')
-  expect(world.files.get(`${DIR}/MEMORY.md`)).toStartWith('- [自己寫的](user_role.md) — 主 session 的\n- [commit 前先跑 lint](pm-rule-')
+  expect(world.files.get(`${DIR}/MEMORY.md`)).toStartWith('- [自己寫的](user_role.md) — 主 session 的\n- [commit 前先跑 lint](pm-feedback-')
   expect(world.files.get('/repo/.claude/progress.md')).toContain('- 下一步：跑一次 lint')
   expect(world.files.get('/repo/.git/info/exclude')).toBe('# project-memory\n/.claude/progress.md\n')
   // The first automatic distill of the session says what it sends where; the second toast is its changes.
@@ -429,7 +363,7 @@ test('distills every N prompts into memory files, MEMORY.md and the progress fil
 
   // The changes ride the person's next prompt, once.
   const first = (await $.prompt.submit(typed('下一步'))) as { context?: string[] }
-  expect(first.context?.some(c => c.startsWith(TAG) && c.includes('新增規則：commit 前先跑 lint'))).toBe(true)
+  expect(first.context?.some(c => c.startsWith(TAG) && c.includes('新增記憶：[feedback] commit 前先跑 lint'))).toBe(true)
   const second = (await $.prompt.submit(typed('再下一步'))) as { context?: string[] }
   expect(second.context ?? []).toEqual([])
 })
@@ -548,7 +482,7 @@ test('/project-memory list lists the memory folder without calling the model', a
   world.files.set(`${DIR}/pm-project-a.md`, renderMemory(mem({ paths: [{ path: 'gone.ts' }, { path: 'kept.ts', anchor: 'function migrate' }, { path: 'moved.ts', anchor: 'function oldName' }], evidence: ['2026-10-01 s1｜x'] }), 'zh-TW'))
   await $.session.start(START)
   const text = (await $.command.run({ command: 'project-memory', args: 'list' } as never)).text
-  expect(text).toBe(`${DIR} 的記憶與規則：\n- [project] 部署要先跑 migration · 1 個 session · 2026-10-01 · 列在目錄、gone.ts 不存在、moved.ts 裡已找不到「function oldName」`)
+  expect(text).toBe(`${DIR} 的記憶：\n- [project] 部署要先跑 migration · 1 個 session · 2026-10-01 · 列在目錄、gone.ts 不存在、moved.ts 裡已找不到「function oldName」`)
   expect(world.prompts.length).toBe(0)
 })
 
@@ -587,28 +521,6 @@ test('asks a merge when the index runs over its cap', async ($, on) => {
   expect((world.files.get(`${DIR}/MEMORY.md`) ?? '').split('\n').filter(l => l.includes('](pm-')).length).toBe(INDEX_CAP)
 })
 
-test('asks once per session to propose a rule for the repo, and drops its file when placed', async ($, on) => {
-  const r = rule({ file: 'pm-rule-lint.md', name: 'commit 前先跑 lint', rule: '每次 commit 前執行 npm run lint', count: 3 })
-  const world = engine(on, [''], { 'repo:/repo': { rules: { [r.file!]: { name: r.name, count: 3, sessions: [] } }, procedures: [], asked: {} } })
-  world.files.set(`${DIR}/${r.file}`, renderRule(r))
-  world.files.set(`${DIR}/MEMORY.md`, updateIndex('- [自己寫的](user_role.md) — x\n', [{ file: r.file!, title: r.name, hook: r.rule }]))
-  await $.session.start(START)
-
-  const first = (await $.prompt.submit(typed('開始'))) as { context?: string[] }
-  expect(first.context?.some(c => c.includes('Rule "commit 前先跑 lint" (confirmed in 3 sessions)') && c.includes('Write it only after the user agrees'))).toBe(true)
-  const second = (await $.prompt.submit(typed('繼續'))) as { context?: string[] }
-  expect(second.context ?? []).toEqual([])
-
-  const done = await $.tool.call({ tool: 'mcp__project-memory__mark_in_project', items: [{ rule: r.name, where: 'CLAUDE.md' }] } as never)
-  expect(JSON.stringify(done.result)).toContain('已在 CLAUDE.md')
-  expect(world.files.has(`${DIR}/${r.file}`)).toBe(false)
-  expect(world.files.get(`${DIR}/MEMORY.md`)).toBe('- [自己寫的](user_role.md) — x\n')
-  // A new distill sees the rule as placed, with no file of its own.
-  world.state.turns = 1
-  await $.command.run({ command: 'project-memory', args: 'run' } as never)
-  expect(world.prompts[0]?.system).toContain('R1 commit 前先跑 lint | confirmed in 3 sessions | 每次 commit 前執行 npm run lint | 已在 CLAUDE.md')
-})
-
 const BUILTIN = '---\nname: use-bun\ndescription: this repo uses bun, not npm\nmetadata:\n  type: feedback\n---\n\nUse bun.\n'
 
 test('shows the model the memories the built-in memory wrote, and never writes them', async ($, on) => {
@@ -623,6 +535,15 @@ test('shows the model the memories the built-in memory wrote, and never writes t
   expect(world.files.get(`${DIR}/MEMORY.md`)).not.toContain('feedback_bun.md')
 })
 
+test('masks keys in the built-in memories it sends', async ($, on) => {
+  const world = engine(on, [REPLY])
+  world.files.set(`${DIR}/reference_x.md`, '---\nname: x\ndescription: token=abcdefghijklmnop\n---\n')
+  await $.session.start(START)
+  world.state.turns = 1
+  await $.command.run({ command: 'project-memory', args: 'run' } as never)
+  expect(world.prompts[0]?.system).not.toContain('abcdefghijklmnop')
+})
+
 test('a pm- memory the built-in memory already says can be deleted', async ($, on) => {
   const world = engine(on, [actions({ op: 'delete_memory', id: 'M1', reason: '內建記憶已有', superseded_by: 'use-bun' })])
   world.files.set(`${DIR}/feedback_bun.md`, BUILTIN)
@@ -632,6 +553,22 @@ test('a pm- memory the built-in memory already says can be deleted', async ($, o
   await $.command.run({ command: 'project-memory', args: 'run' } as never)
   expect(world.files.get(`${DIR}/pm-project-a.md`)).toContain('superseded_by: use-bun')
   expect(world.files.get(`${DIR}/feedback_bun.md`)).toBe(BUILTIN)
+})
+
+test('rule promotion is gone: no tool, no notice; an older pm-rule file is an ordinary memory', { options: { promote: true } }, async ($, on) => {
+  const world = engine(on, [actions({ op: 'confirm_memory', id: 'M1', evidence: '又用上' })], { 'repo:/repo': { rules: { 'pm-rule-lint.md': { name: 'x', count: 3, sessions: [] } }, procedures: [], asked: {} } })
+  world.files.set(`${DIR}/pm-rule-lint.md`, '---\nname: commit 前先跑 lint\ndescription: 跑 lint\ntype: feedback\n---\n\ncommit 前先跑 lint\n\n**做法：** 每次 commit 前執行 npm run lint\n')
+  await $.session.start(START)
+  expect(world.tools).toEqual([])
+  const first = (await $.prompt.submit(typed('開始'))) as { context?: string[] }
+  expect(first.context ?? []).toEqual([])
+
+  world.state.turns = 1
+  await $.command.run({ command: 'project-memory', args: 'run' } as never)
+  expect(world.prompts[0]?.system).toContain('M1 [feedback] commit 前先跑 lint | how: 每次 commit 前執行 npm run lint')
+  expect(world.prompts[0]?.system).not.toMatch(/Rules|Procedures|confirm_rule|add_procedure/)
+  expect(world.files.get(`${DIR}/pm-rule-lint.md`)).toContain('又用上')
+  expect(world.files.get(`${DIR}/MEMORY.md`)).toContain('](pm-rule-lint.md)')
 })
 
 test('/project-memory set turns distilling off; status shows the memory and the settings', async ($, on) => {
@@ -690,7 +627,7 @@ test('the wording is English by default, and the distill prompt names the langua
   expect(world.prompts[0]?.system).toContain('Write in English.')
   expect(world.prompts[0]?.system).not.toContain('Write in Traditional Chinese')
   expect(world.prompts[0]?.system).not.toMatch(/[\u4e00-\u9fff]/)
-  const file = [...world.files.keys()].find(p => /\/pm-rule-.*\.md$/.test(p))
+  const file = [...world.files.keys()].find(p => /\/pm-feedback-.*\.md$/.test(p))
   expect(world.files.get(file!)).toContain('**How:** 每次 commit 前執行 npm run lint')
   expect(world.files.get('/repo/.claude/progress.md')).toContain('- Next step: 跑一次 lint')
   expect(world.files.get('/repo/.claude/progress.md')).toContain('# Progress (')
