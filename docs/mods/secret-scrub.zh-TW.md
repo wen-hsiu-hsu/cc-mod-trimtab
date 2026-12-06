@@ -39,3 +39,4 @@ repo 檔案都不能設定：`allow` 與 `bypass_marker` 會放寬保護；`cust
 
 - 在遮蔽後約 3 秒與 session 結束時改寫 `history.jsonl` 中本 session 的紀錄（含 `paste-cache`），只有 CLI 會寫這個檔；改寫前 CLI 已載入記憶體的上方向鍵歷史可能仍是原文。檔案超過 4 MiB 時無法讀取，會提示失敗。
 - 只看得到 prompt。Claude 讀的檔案、工具輸出、排在它前面的 mod 送出的內容都不會遮蔽。
+- 名稱加值的寫法只認 `name=value`（如 `token=…`、`password=…`）與全大寫環境變數（`API_TOKEN=…`、`API_TOKEN: …`）。`password: x`、JSON 的 `"apiKey": "x"`、`--token x`、`X-API-Key: x`、`密碼：x` 不會遮蔽：這些寫法在程式碼裡太常見，遮了會誤傷。有固定格式的密鑰（`sk-ant-`、`ghp_`、AWS、JWT、私鑰等）不論怎麼寫都會遮。
