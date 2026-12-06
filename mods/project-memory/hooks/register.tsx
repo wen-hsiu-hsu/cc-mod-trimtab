@@ -155,8 +155,8 @@ async function externalMemories($: EngineInterface, dir: string): Promise<Extern
   const found: External[] = []
   for (const entry of entries) {
     if (entry.kind !== 'file' || !entry.name.endsWith('.md') || entry.name === INDEX_FILE || entry.name.startsWith(FILE_PREFIX)) continue
-    const p = parseFile(await readText($, `${dir}/${entry.name}`))
-    found.push({ ...(p.type ? { type: p.type } : {}), name: p.name || entry.name.replace(/\.md$/, ''), description: p.description })
+    const p = parseFile(await readText($, `${dir}/${entry.name}`), entry.name)
+    found.push({ ...(p.type ? { type: p.type } : {}), name: p.name, description: p.description })
   }
 
   return found

@@ -40,6 +40,18 @@ describe('memory files', () => {
     expect(parseFile(en)).toEqual(parseFile(zh))
   })
 
+  test('reads the built-in memory format: type under metadata, and an empty name', () => {
+    const nested = '---\nname: use-bun\ndescription: d\nmetadata:\n  type: feedback\n---\n\nUse bun.\n'
+    expect(parseFile(nested)).toMatchObject({ name: 'use-bun', description: 'd', type: 'feedback' })
+    const blank = '---\nname: ""\ndescription: d\nmetadata:\n  type: reference\n---\n\n# 看板在 Linear\n\n內文\n'
+    expect(parseFile(blank, 'pm-reference-x.md')).toMatchObject({ name: '看板在 Linear', type: 'reference', extra: ['內文'] })
+    expect(parseFile('---\nname:\ndescription: d\n---\n\n內文\n', 'pm-reference-x.md').name).toBe('pm-reference-x')
+    // Such a file is managed again, with the type it says.
+    const notes = notesOf([{ file: 'pm-feedback-a.md', text: nested }, { file: 'pm-reference-b.md', text: blank }], readStore(undefined))
+    expect(notes.memory.map(m => [m.title, m.type])).toEqual([['use-bun', 'feedback'], ['看板在 Linear', 'reference']])
+    expect(parseFile(renderMemory(notes.memory[1]!), 'x.md').extra).toEqual(['內文'])
+  })
+
   test('an invalidated memory keeps its date and successor in the frontmatter', () => {
     const p = parseFile(renderMemory(mem({ invalidated: '2026-10-09', supersededBy: '部署改用 deploy.sh' })))
     expect(p).toMatchObject({ invalidated: '2026-10-09', supersededBy: '部署改用 deploy.sh' })
@@ -591,7 +603,7 @@ test('shows the model the memories the built-in memory wrote, and never writes t
   await $.session.start(START)
   world.state.turns = 1
   await $.command.run({ command: 'project-memory', args: 'run' } as never)
-  expect(world.prompts[0]?.system).toContain('- use-bun | this repo uses bun, not npm')
+  expect(world.prompts[0]?.system).toContain('- [feedback] use-bun | this repo uses bun, not npm')
   expect(world.prompts[0]?.system).toContain('delete_memory it')
   expect(world.files.get(`${DIR}/feedback_bun.md`)).toBe(BUILTIN)
   expect(world.files.get(`${DIR}/MEMORY.md`)).not.toContain('feedback_bun.md')

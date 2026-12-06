@@ -139,16 +139,19 @@ export type ParsedFile = {
   extra: string[]
 }
 
-export function parseFile(text: string): ParsedFile {
+// file: its name, the last fallback for an empty `name`.
+export function parseFile(text: string, file = ''): ParsedFile {
   const parsed: ParsedFile = { name: '', description: '', paths: [], evidence: [], extra: [] }
   let body = text
   const front = /^---\n([\s\S]*?)\n---\n?/.exec(text)
   if (front) {
     body = text.slice(front[0].length)
     for (const line of (front[1] ?? '').split('\n')) {
-      const m = /^(\w+):\s*(.*)$/.exec(line)
+      // Indented lines too: the built-in memory nests `type` under `metadata:`.
+      const m = /^\s*(\w+):\s*(.*)$/.exec(line)
       if (!m) continue
-      const value = (m[2] ?? '').trim()
+      // YAML may quote a value: `name: ""` is an empty name.
+      const value = (m[2] ?? '').trim().replace(/^(["'])(.*)\1$/, '$2')
       if (m[1] === 'name') parsed.name = value
       if (m[1] === 'description') parsed.description = value
       if (m[1] === 'type' && isMemoryType(value)) parsed.type = value
@@ -156,6 +159,8 @@ export function parseFile(text: string): ParsedFile {
       if (m[1] === 'superseded_by' && value) parsed.supersededBy = value
     }
   }
+  // An empty name falls back to the body's first `# ` title, else the file name.
+  if (!parsed.name) parsed.name = /^# (.+)$/m.exec(body)?.[1]?.trim() ?? file.replace(/\.md$/, '')
   let inEvidence = false
   let sawTitle = false
   for (const raw of body.split('\n')) {
@@ -179,7 +184,7 @@ export function parseFile(text: string): ParsedFile {
       continue
     }
     // The title line repeats the name; anything else someone wrote is kept.
-    if (!sawTitle && line.trim() === parsed.name) {
+    if (!sawTitle && (line.trim() === parsed.name || line.trim() === `# ${parsed.name}`)) {
       sawTitle = true
       continue
     }
@@ -253,7 +258,7 @@ export function notesOf(files: readonly { file: string; text: string }[], store:
   const rules: Rule[] = []
   const seen = new Set<string>()
   for (const { file, text } of files) {
-    const p = parseFile(text)
+    const p = parseFile(text, file)
     const meta = store.rules[file]
     if (meta !== undefined) {
       seen.add(file)
