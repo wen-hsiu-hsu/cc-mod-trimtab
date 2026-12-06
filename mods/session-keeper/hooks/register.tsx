@@ -222,15 +222,12 @@ async function writeProgress($: EngineInterface, lang: Lang, summary: string, se
 
 // Hands the work to a new session: summary into the progress file, `/clear`, then the draft in
 // the prompt box for the person to review. Prompts typed meanwhile go into the draft.
-// `isHeld`: the prompt never entered this session (block mode, cold cache); else it did and its
-// answer, if still running, is stopped.
+// `prompt` never entered this session; a failure gives it back.
 async function handOff(
   $: EngineInterface,
   lang: Lang,
   kind: HandoffKind,
   prompt: string,
-  isHeld: boolean,
-  turn: { id: string | undefined },
 ): Promise<void> {
   if ((await read($, handing)) !== null) {
     return
@@ -239,14 +236,7 @@ async function handOff(
   await update($, handing, () => ({ kind, startedAt, held: [] }))
   await update($, offer, () => null)
   let held: string[] = []
-  // The prompt when it is not in this session (held, or its answer stopped): a failure gives it back.
-  let giveBack = isHeld ? prompt : ''
   try {
-    // The offer came while the answer to the new prompt still ran: stop it, it belongs to the new session.
-    if (!isHeld && turn.id !== undefined) {
-      await $.turn.abort({ turnId: turn.id })
-      giveBack = prompt
-    }
     const sessionId = await $.session.id()
     const m = await read($, meter)
     const saved = await read($, away)
@@ -263,7 +253,7 @@ async function handOff(
           }),
         )
         held = (await read($, handing))?.held ?? []
-        await restoreBox($, giveBack, held)
+        await restoreBox($, prompt, held)
 
         return
       }
@@ -288,7 +278,7 @@ async function handOff(
   } catch (error) {
     $.ui.log(`handoff: ${String(error)}`, { to: 'debug' })
     $.ui.toast(pick(lang, { en: 'session-keeper: handoff failed; see the debug log', 'zh-TW': 'session-keeper：交接失敗，見 debug log' }))
-    await restoreBox($, giveBack, held.length > 0 ? held : ((await read($, handing))?.held ?? []))
+    await restoreBox($, prompt, held.length > 0 ? held : ((await read($, handing))?.held ?? []))
   } finally {
     await update($, handing, () => null)
   }
@@ -305,9 +295,7 @@ async function restoreBox($: EngineInterface, prompt: string, held: readonly str
 // "Keep working here": a held prompt is sent now, as the person's own.
 async function stay($: EngineInterface, current: Offer): Promise<void> {
   await update($, offer, () => null)
-  if (current.isHeld) {
-    await $.prompt.submit({ text: current.prompt, asUser: true })
-  }
+  await $.prompt.submit({ text: current.prompt, asUser: true })
 }
 
 export const SPECS: Specs = {
@@ -389,8 +377,6 @@ export const register: Register = (on, options) => {
   apply(resolve(SPECS, { options, user: {}, repo: {}, local: {}, session: {} }))
   keeper.apply = apply
   keeper.options = options
-  // The main thread's running turn, which a handoff from an offer whose prompt was already sent stops.
-  const turn: { id: string | undefined } = { id: undefined }
 
   on('session.start', async ($, e, next) => {
     $.clock.every(TICK_MS, () => void tick($))
@@ -483,18 +469,6 @@ export const register: Register = (on, options) => {
   })
 
 
-  on('turn.start', async ($, e, next) => {
-    turn.id = e.turnId
-
-    return next(e)
-  })
-
-  on('turn.complete', async ($, e, next) => {
-    turn.id = undefined
-
-    return next(e)
-  })
-
   on('command.run', { command: COMMAND }, async ($, e) => {
     const args = e.args.trim()
     const sub = args.split(/\s+/)[0] ?? ''
@@ -508,7 +482,7 @@ export const register: Register = (on, options) => {
       return { text: pick(keeper.lang, { en: 'A handoff is already in progress', 'zh-TW': '交接已在進行中' }) }
     }
     // Not awaited: /clear waits for the session to be idle, which this command holds up.
-    void handOff($, keeper.lang, 'manual', rest, true, { id: undefined })
+    void handOff($, keeper.lang, 'manual', rest)
 
     return {
       text: pick(keeper.lang, {
@@ -562,10 +536,10 @@ export const register: Register = (on, options) => {
       const limit = await threshold($)
       const context = m.sessionId === sessionId ? m.lastInput : 0
       // A held offer answered by typing on: the person keeps working here, with both prompts.
-      if (pending?.isHeld) {
+      if (pending !== null) {
         submitted = { ...e, text: `${pending.prompt}\n\n${e.text}` }
       } else if (keeper.handoff.isAwayOn && !hasAttachments && isColdAndLarge(m, sessionId, at, limit)) {
-        await update($, offer, () => ({ kind: 'away', prompt: e.text, isHeld: true, context, at }))
+        await update($, offer, () => ({ kind: 'away', prompt: e.text, context, at }))
         await notice($, keeper.lang, 'away_handoff')
 
         return {
@@ -670,15 +644,11 @@ export const register: Register = (on, options) => {
               key="handoff"
               label={pick(lang, { en: 'Hand off to a new session', 'zh-TW': '交接並開新 session' })}
               hotkey="h"
-              onPress={() => void handOff($, lang, pending.kind, pending.prompt, pending.isHeld, turn)}
+              onPress={() => void handOff($, lang, pending.kind, pending.prompt)}
             />
             <Button
               key="stay"
-              label={
-                pending.isHeld
-                  ? pick(lang, { en: 'Keep working here', 'zh-TW': '仍在這裡做' })
-                  : pick(lang, { en: 'Stay here', 'zh-TW': '留在這裡' })
-              }
+              label={pick(lang, { en: 'Keep working here', 'zh-TW': '仍在這裡做' })}
               hotkey="k"
               onPress={() => void stay($, pending)}
             />

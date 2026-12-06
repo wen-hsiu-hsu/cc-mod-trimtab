@@ -35,9 +35,8 @@ export type HandoffKind = 'manual' | 'away'
 // An offer to hand off, drawn above the prompt with its two buttons.
 export type Offer = {
   kind: 'away'
-  // The prompt the offer is about: held back from the session when `isHeld`, else already sent.
+  // The prompt the offer is about, held back from the session until the person chooses.
   prompt: string
-  isHeld: boolean
   context: number
   at: number
 }
