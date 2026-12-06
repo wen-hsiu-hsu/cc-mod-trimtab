@@ -13,6 +13,8 @@ Repository releases are tagged `vX.Y.Z` and list the mod versions they ship.
     and deletes the items of every repo below it.
   - Fixed: `history` and `/open-items log` match several words when an entry
     holds all of them.
+  - Changed: items added more than 30 days ago are no longer attached to the
+    first prompt of a new session; they stay in the store and the pane.
   - Changed: the prompt rule asks that an item's text stands on its own.
 - `session-keeper` 0.5.0:
   - Removed: `handoff_gate` (the new-task check) and `/session-keeper stats`.

@@ -368,8 +368,17 @@ export function panelNote(resolved: readonly OpenItem[]): string {
   return `[open-items] The user closed these in the open-items panel; do not bring them up again:\n${lines.join('\n')}`
 }
 
-export function carriedNote(items: readonly OpenItem[]): string {
-  return `[open-items] Unresolved items carried over from an earlier session (resolve with the mcp__open-items__track tool):\n${listLines(items)}`
+/** Unresolved items older than this are no longer carried into a new session (they stay in the pane). */
+export const CARRY_MAX_MS = 30 * 24 * 60 * 60 * 1000
+
+/** The note for a new session, or "" when no unresolved item is young enough to carry. */
+export function carriedNote(items: readonly OpenItem[], now: number): string {
+  const fresh = items.filter(item => item.isDone || now - item.createdAt <= CARRY_MAX_MS)
+  if (!fresh.some(item => !item.isDone)) {
+    return ''
+  }
+
+  return `[open-items] Unresolved items carried over from an earlier session (resolve with the mcp__open-items__track tool):\n${listLines(fresh)}`
 }
 
 // ---- Age and branch ----

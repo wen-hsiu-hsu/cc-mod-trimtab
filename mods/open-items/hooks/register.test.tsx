@@ -460,6 +460,36 @@ test('after /clear the stored items come back on the next prompt and are not del
   expect(readStored(store.get('items:/repo')).items.map(item => item.text)).toEqual(['補文件', '登入偶爾失敗'])
 })
 
+test('items older than 30 days are not carried to a new session, but stay in the store', async ($, on) => {
+  const day = 24 * 60 * 60 * 1000
+  const now = 100 * day
+  const stored = { source: 'model', isDone: false } as const
+  const store = engine(
+    on,
+    {
+      'items:/repo': [
+        { ...stored, id: 'o1', kind: 'deferred', text: '很舊的事', createdAt: now - 31 * day },
+        { ...stored, id: 'o2', kind: 'bug', text: '最近的 bug', createdAt: now - 29 * day },
+      ],
+    },
+    { now },
+  )
+  on('prompt.submit', ($, e) => ({ text: e.text, context: e.context }))
+  const first = await $.prompt.submit({ text: '繼續', origin: { kind: 'composer' } } as never)
+  expect(first.context?.join('\n')).toContain('o2: 最近的 bug')
+  expect(first.context?.join('\n')).not.toContain('很舊的事')
+  expect(readStored(store.get('items:/repo')).items.map(item => item.text)).toEqual(['很舊的事', '最近的 bug'])
+})
+
+test('no note is carried when every unresolved item is older than 30 days', async ($, on) => {
+  const day = 24 * 60 * 60 * 1000
+  const now = 100 * day
+  engine(on, { 'items:/repo': [{ id: 'o1', kind: 'deferred', text: '很舊的事', source: 'model', isDone: false, createdAt: now - 40 * day }] }, { now })
+  on('prompt.submit', ($, e) => ({ text: e.text, context: e.context }))
+  const first = await $.prompt.submit({ text: '繼續', origin: { kind: 'composer' } } as never)
+  expect(first.context ?? []).toEqual([])
+})
+
 test('after /clear the pane opened before any prompt shows the stored items', async ($, on) => {
   const stored = { source: 'model', isDone: false, createdAt: 0 } as const
   engine(on, { 'items:/repo': [{ ...stored, id: 'o4', kind: 'deferred', text: '補文件' }] })

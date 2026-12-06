@@ -638,9 +638,9 @@ export const register: Register = (on, pluginOptions) => {
     // beside the prompt rather than in the system prompt, which would break the prompt cache.
     const isAnnounced = await read($, announce)
     if (isAnnounced) {
-      const list = await read($, items)
-      if (list.some(item => !item.isDone)) {
-        context.push(carriedNote(list))
+      const note = carriedNote(await read($, items), await $.clock.now())
+      if (note !== '') {
+        context.push(note)
       }
     }
 
